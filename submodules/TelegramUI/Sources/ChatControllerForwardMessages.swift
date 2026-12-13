@@ -13,9 +13,11 @@ import PremiumUI
 import ReactionSelectionNode
 import TopMessageReactions
 import ChatMessagePaymentAlertController
+import RGCore // RAY: RayGram strings
+import RGFeaturesShared // RAY: forward copies (W2-3)
 
 extension ChatControllerImpl {
-    func forwardMessages(messageIds: [EngineMessage.Id], options: ChatInterfaceForwardOptionsState? = nil, resetCurrent: Bool = false) {
+    func forwardMessages(forceHideNames: Bool = false, messageIds: [EngineMessage.Id], options: ChatInterfaceForwardOptionsState? = nil, resetCurrent: Bool = false) { // MARK: Swiftgram
         let _ = (self.context.engine.data.get(EngineDataMap(
             messageIds.map(TelegramEngine.EngineData.Item.Messages.Message.init)
         ))
@@ -23,17 +25,17 @@ extension ChatControllerImpl {
             let sortedMessages = messages.values.compactMap { $0?._asMessage() }.sorted { lhs, rhs in
                 return lhs.id < rhs.id
             }
-            self?.forwardMessages(messages: sortedMessages, options: options, resetCurrent: resetCurrent)
+            self?.forwardMessages(forceHideNames: forceHideNames, messages: sortedMessages, options: options, resetCurrent: resetCurrent) // MARK: Swiftgram
         })
     }
 
-    func forwardMessages(messages: [EngineRawMessage], options: ChatInterfaceForwardOptionsState? = nil, resetCurrent: Bool) {
+    func forwardMessages(forceHideNames: Bool = false, messages: [EngineRawMessage], options: ChatInterfaceForwardOptionsState? = nil, resetCurrent: Bool) { // MARK: Swiftgram
         let _ = self.presentVoiceMessageDiscardAlert(action: { [weak self] in
             guard let self else {
                 return
             }
 
-            var filter: ChatListNodePeersFilter = [.onlyWriteable, .excludeDisabled, .doNotSearchMessages]
+            var filter: ChatListNodePeersFilter = [.onlyWriteable, .excludeDisabled, .doNotSearchMessages, .displaySearchPeerDetails, .displayChatListRows]
             var hasPublicPolls = false
             var hasPublicQuiz = false
             var hasTodo = false
@@ -54,7 +56,7 @@ extension ChatControllerImpl {
                 }
             }
             var attemptSelectionImpl: ((EnginePeer, ChatListDisabledPeerReason) -> Void)?
-            let controller = self.context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: self.context, updatedPresentationData: self.updatedPresentationData, filter: filter, hasFilters: true, attemptSelection: { peer, _, reason in
+            let controller = self.context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: self.context, forceHideNames: forceHideNames, updatedPresentationData: self.updatedPresentationData, filter: filter, hasFilters: true, title: forceHideNames ? self.updatedPresentationData.0.strings.Conversation_ForwardOptions_HideSendersNames : nil, attemptSelection: { peer, _, reason in // MARK: Swiftgram
                 attemptSelectionImpl?(peer, reason)
             }, multipleSelection: true, forwardedMessageIds: messages.map { $0.id }, selectForumThreads: true))
             let context = self.context
@@ -163,7 +165,7 @@ extension ChatControllerImpl {
                             return .forward(source: message.id, threadId: nil, grouping: .auto, attributes: attributes, correlationId: nil)
                         })
                         
-                        let commit: ([EnqueueMessage]) -> Void = { result in
+                        let rgCommitPrepared: ([EnqueueMessage]) -> Void = { result in // RAY: forward copies of protected messages (W2-3)
                             guard let strongSelf = self else {
                                 return
                             }
@@ -313,6 +315,8 @@ extension ChatControllerImpl {
                             })
                         }
                         
+                        // RAY: protected messages go as copies («Обход защиты от копирования», RGForwardCopy)
+                        let commit: ([EnqueueMessage]) -> Void = { result in rgCommitForwardBatch(self, result, sources: messages, hideNames: forwardOptions?.hideNames == true, hideCaptions: forwardOptions?.hideCaptions == true, commit: rgCommitPrepared) }
                         switch mode {
                         case .generic:
                             commit(result)
@@ -377,8 +381,10 @@ extension ChatControllerImpl {
                     }
                 }
                 
-                if case .peer(peerId) = strongSelf.chatLocation, strongSelf.parentController == nil, !isPinnedMessages {
-                    strongSelf.updateChatPresentationInterfaceState(animated: false, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedForwardMessageIds(messages.map { $0.id }).withUpdatedForwardOptionsState(ChatInterfaceForwardOptionsState(hideNames: !hasNotOwnMessages, hideCaptions: false, unhideNamesOnCaptionChange: false)).withoutSelectionState() }).updatedSearch(nil) })
+                // RAY: protected messages go as copies, sent at once (RGForwardCopy)
+                if peerId != accountPeerId, rgSendForwardCopiesIfNeeded(strongSelf, messages: messages, peerId: peerId, threadId: threadId, picker: strongController) {
+                } else if case .peer(peerId) = strongSelf.chatLocation, strongSelf.parentController == nil, !isPinnedMessages {
+                    strongSelf.updateChatPresentationInterfaceState(animated: false, interactive: true, { $0.updatedInterfaceState({ $0.withUpdatedForwardMessageIds(messages.map { $0.id }).withUpdatedForwardOptionsState(ChatInterfaceForwardOptionsState(hideNames: !hasNotOwnMessages || (options?.hideNames ?? false) /* MARK: Swiftgram */, hideCaptions: false, unhideNamesOnCaptionChange: false)).withoutSelectionState() }).updatedSearch(nil) })
                     strongSelf.updateItemNodesSearchTextHighlightStates()
                     strongSelf.searchResultsController = nil
                     strongController.dismiss()
@@ -398,7 +404,7 @@ extension ChatControllerImpl {
                     let mappedMessages = messages.map { message -> EnqueueMessage in
                         let correlationId = Int64.random(in: Int64.min ... Int64.max)
                         correlationIds.append(correlationId)
-                        return .forward(source: message.id, threadId: nil, grouping: .auto, attributes: [], correlationId: correlationId)
+                        return .forward(source: message.id, threadId: nil, grouping: .auto, attributes: forceHideNames ? [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false)] : [] /* MARK: Swiftgram */, correlationId: correlationId)
                     }
                     
                     let _ = (reactionItems
@@ -424,7 +430,8 @@ extension ChatControllerImpl {
                         }, additionalView: messages.count > 0 ? chatShareToSavedMessagesAdditionalView(strongSelf, reactionItems: reactionItems, correlationIds: correlationIds) : nil), in: .current)
                     })
                     
-                    let _ = (enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: mappedMessages)
+                    // RAY: protected messages go as copies (RGForwardCopy)
+                    let _ = (rgForwardCopies(strongSelf, mappedMessages, sources: messages) |> mapToSignal { enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: $0) }
                     |> deliverOnMainQueue).startStandalone(next: { messageIds in
                         if let strongSelf = self {
                             let signals: [Signal<Bool, NoError>] = messageIds.compactMap({ id -> Signal<Bool, NoError>? in
@@ -471,7 +478,7 @@ extension ChatControllerImpl {
                     }
 
                     let _ = (ChatInterfaceState.update(engine: strongSelf.context.engine, peerId: peerId, threadId: threadId, { currentState in
-                        return currentState.withUpdatedForwardMessageIds(messages.map { $0.id }).withUpdatedForwardOptionsState(ChatInterfaceForwardOptionsState(hideNames: !hasNotOwnMessages, hideCaptions: false, unhideNamesOnCaptionChange: false))
+                        return currentState.withUpdatedForwardMessageIds(messages.map { $0.id }).withUpdatedForwardOptionsState(ChatInterfaceForwardOptionsState(hideNames: !hasNotOwnMessages || (options?.hideNames ?? false) /* MARK: Swiftgram */, hideCaptions: false, unhideNamesOnCaptionChange: false))
                     })
                     |> deliverOnMainQueue).startStandalone(completed: {
                         if let strongSelf = self {
@@ -519,4 +526,59 @@ extension ChatControllerImpl {
             self.effectiveNavigationController?.pushViewController(controller)
         })
     }
+}
+
+// RAY: «Обход защиты от копирования» — forwards of protected messages become copies (RGForwardCopy).
+private func rgCommitForwardBatch(_ controller: ChatControllerImpl?, _ batch: [EnqueueMessage], sources: [EngineRawMessage], hideNames: Bool, hideCaptions: Bool, commit: @escaping ([EnqueueMessage]) -> Void) {
+    guard let controller, RGForwardCopy.needsCopy(sources) else {
+        commit(batch)
+        return
+    }
+    let _ = (rgForwardCopies(controller, batch, sources: sources, hideNames: hideNames, hideCaptions: hideCaptions)
+    |> deliverOnMainQueue).startStandalone(next: { converted in
+        commit(converted)
+    })
+}
+
+private func rgForwardCopies(_ controller: ChatControllerImpl, _ batch: [EnqueueMessage], sources: [EngineRawMessage], hideNames: Bool = false, hideCaptions: Bool = false) -> Signal<[EnqueueMessage], NoError> {
+    guard RGForwardCopy.needsCopy(sources) else {
+        return .single(batch)
+    }
+    let context = controller.context
+    return RGForwardCopy.convert(batch, sources: sources, account: context.account, hideNames: hideNames, hideCaptions: hideCaptions)
+    |> deliverOnMainQueue
+    |> map { [weak controller] result -> [EnqueueMessage] in
+        if result.skippedCount > 0 || result.failedCount > 0, let controller { // RAY: + failed downloads
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            var texts: [String] = [] // RAY: + copies whose media could not be downloaded (RGForwardCopy.Result.failedCount)
+            if result.skippedCount > 0 {
+                texts.append(RGAppStrings.Restrictions.Copy.unsupported(count: result.skippedCount))
+            }
+            if result.failedCount > 0 {
+                texts.append(RGAppStrings.Restrictions.Copy.failed(count: result.failedCount))
+            }
+            controller.present(textAlertController(context: context, title: RGAppStrings.Restrictions.Copy.unsupportedTitle, text: texts.joined(separator: "\n"), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+        }
+        return result.messages
+    }
+}
+
+private func rgSendForwardCopiesIfNeeded(_ controller: ChatControllerImpl, messages: [EngineRawMessage], peerId: EnginePeer.Id, threadId: Int64?, picker: ViewController) -> Bool {
+    guard RGForwardCopy.needsCopy(messages) else {
+        return false
+    }
+    let context = controller.context
+    let batch = messages.map { EnqueueMessage.forward(source: $0.id, threadId: threadId, grouping: .auto, attributes: [], correlationId: nil) }
+    let _ = (rgForwardCopies(controller, batch, sources: messages)
+    |> mapToSignal { enqueueMessages(account: context.account, peerId: peerId, messages: $0) }
+    |> deliverOnMainQueue).startStandalone(next: { [weak controller] _ in
+        guard let controller else {
+            return
+        }
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        controller.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: RGAppStrings.Restrictions.Copy.sent, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+    })
+    controller.updateChatPresentationInterfaceState(animated: false, interactive: true, { $0.updatedInterfaceState({ $0.withoutSelectionState() }) })
+    picker.dismiss()
+    return true
 }

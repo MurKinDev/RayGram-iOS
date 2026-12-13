@@ -1,5 +1,4 @@
 import Foundation
-import LottieSettings
 import UIKit
 import Display
 import AsyncDisplayKit
@@ -205,6 +204,8 @@ public class PremiumLimitDisplayComponent: Component {
             
             self.badgeIcon = UIImageView()
             self.badgeIcon.contentMode = .center
+            // The badge's icon illustrates the count beside it, which is read.
+            self.badgeIcon.accessibilityElementsHidden = true
                         
             self.badgeLabel = BadgeLabelView()
             let _ = self.badgeLabel.update(value: "0", suffix: nil, transition: .immediate)
@@ -525,7 +526,7 @@ public class PremiumLimitDisplayComponent: Component {
                     progressTransition.setFrame(layer: self.activeBackground, frame: CGRect(origin: CGPoint(x: -activityPosition, y: 0.0), size: CGSize(width: containerFrame.width * 1.35, height: lineHeight)))
                 }
                 if self.activeBackground.animation(forKey: "movement") == nil {
-                    self.activeBackground.position = CGPoint(x: -self.activeContainer.frame.width * 0.35, y: lineHeight / 2.0)
+                    self.activeBackground.position = CGPoint(x: -self.activeContainer.frame.width * 0.35, y: 0.0)
                 }
             }
             
@@ -837,7 +838,7 @@ private final class LimitSheetContent: CombinedComponent {
         let linkButton = Child(SolidRoundedButtonComponent.self)
         let button = Child(ButtonComponent.self)
         let peerShortcut = Child(Button.self)
-        let statsButton = Child(Button.self)
+        let statsButton = Child(GlassBarButtonComponent.self)
         
         let orLeftLine = Child(Rectangle.self)
         let orRightLine = Child(Rectangle.self)
@@ -857,6 +858,9 @@ private final class LimitSheetContent: CombinedComponent {
             let isPremiumDisabled: Bool
             if case .storiesChannelBoost = subject {
                 isPremiumDisabled = false
+            } else if case .accounts = subject, !RGLimitHooks.premiumRaisesAccountLimit {
+                // RAY: Premium adds no accounts over the account limit (RGLimitHooks.accountLimit): "limit reached" with OK, no Premium offer
+                isPremiumDisabled = true
             } else {
                 isPremiumDisabled = premiumConfiguration.isPremiumDisabled
             }
@@ -1067,8 +1071,9 @@ private final class LimitSheetContent: CombinedComponent {
                     string = strings.Premium_MaxFileSizeNoPremiumText(dataSizeString(premiumLimit, formatting: DataSizeStringFormatting(strings: environment.strings, decimalSeparator: environment.dateTimeFormat.decimalSeparator))).string
                 }
             case .accounts:
-                let limit = 3
-                let premiumLimit = limit + 1
+                // RAY: both limits go through RGLimitHooks.accountLimit (empty point = 3 and 4)
+                let limit = RGLimitHooks.maximumNumberOfAccounts(isPremium: false)
+                let premiumLimit = RGLimitHooks.maximumNumberOfAccounts(isPremium: true)
                 iconName = "Premium/Account"
                 badgeText = "\(component.count)"
                 string = component.count >= premiumLimit ? strings.Premium_MaxAccountsFinalText("\(premiumLimit)").string : strings.Premium_MaxAccountsText("\(limit)").string
@@ -1202,25 +1207,29 @@ private final class LimitSheetContent: CombinedComponent {
                 if let _ = link, let openStats = component.openStats {
                     let _ = openStats
                     let statsButton = statsButton.update(
-                        component: Button(
-                            content: AnyComponent(
+                        component: GlassBarButtonComponent(
+                            size: CGSize(width: 44.0, height: 44.0),
+                            backgroundColor: nil,
+                            isDark: theme.overallDarkAppearance,
+                            state: .glass,
+                            component: AnyComponentWithIdentity(id: "stats", component: AnyComponent(
                                 BundleIconComponent(
                                     name: "Premium/Stats",
-                                    tintColor: environment.theme.list.itemAccentColor
+                                    tintColor: theme.chat.inputPanel.panelControlColor
                                 )
-                            ),
-                            action: {
+                            )),
+                            action: { _ in
                                 component.dismiss()
                                 Queue.mainQueue().after(0.35) {
                                     openStats()
                                 }
                             }
-                        ).minSize(CGSize(width: 44.0, height: 44.0)),
-                        availableSize: context.availableSize,
+                        ),
+                        availableSize: CGSize(width: 44.0, height: 44.0),
                         transition: .immediate
                     )
                     context.add(statsButton
-                        .position(CGPoint(x: 31.0, y: 28.0))
+                        .position(CGPoint(x: context.availableSize.width - 16.0 - statsButton.size.width / 2.0, y: 16.0 + statsButton.size.height / 2.0))
                     )
                 }
                 
@@ -1480,8 +1489,7 @@ private final class LimitSheetContent: CombinedComponent {
                         color: .white,
                         startingPosition: .begin,
                         size: CGSize(width: 30.0, height: 30.0),
-                        loop: true,
-                        lottieSettings: component.context.lottieRenderingSettings
+                        loop: true
                     ))))
                 }
                 let button = button.update(
@@ -1688,7 +1696,7 @@ private final class LimitSheetContent: CombinedComponent {
                     additionalContentHeight += giftText.size.height + 50.0
                 }
             
-                contentSize = CGSize(width: context.availableSize.width, height: buttonFrame.maxY + additionalContentHeight + 5.0 + environment.safeInsets.bottom)
+                contentSize = CGSize(width: context.availableSize.width, height: buttonFrame.maxY + additionalContentHeight + bottomInsets.bottom)
             } else {
                 var height: CGFloat = 351.0
                 if isPremiumDisabled {
@@ -1798,7 +1806,7 @@ private final class LimitSheetComponent: CombinedComponent {
                         metrics: environment.metrics,
                         deviceMetrics: environment.deviceMetrics,
                         isDisplaying: environment.value.isVisible,
-                        isCentered: environment.metrics.widthClass == .regular,
+                        isCentered: environment.presentsFloatingPanels,
                         hasInputHeight: !environment.inputHeight.isZero,
                         regularMetricsSize: CGSize(width: 430.0, height: 900.0),
                         dismiss: { animated in
@@ -1831,8 +1839,10 @@ private final class LimitSheetComponent: CombinedComponent {
                     deviceMetrics: environment.deviceMetrics,
                     intrinsicInsets: UIEdgeInsets(top: 0.0, left: 0.0, bottom: max(environment.safeInsets.bottom, sheetExternalState.contentHeight), right: 0.0),
                     safeInsets: UIEdgeInsets(top: 0.0, left: environment.safeInsets.left, bottom: 0.0, right: environment.safeInsets.right),
+                    reservedCorners: environment.reservedCorners,
+                    division: nil,
                     additionalInsets: .zero,
-                    statusBarHeight: environment.statusBarHeight,
+                    statusBarHeight: environment.fullStatusBarHeight,
                     inputHeight: nil,
                     inputHeightIsInteractivellyChanging: false,
                     inVoiceOver: false,

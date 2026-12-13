@@ -1,0 +1,16 @@
+{
+  "localPush.menu.title": "Background notifications",
+  "localPush.menu.subtitle": "Shows notifications while the app is in the background (sideload, no APNs). A silent audio stream keeps the connection alive — extra battery use.",
+  "localPush.media.photo": "Photo",
+  "localPush.media.voice": "Voice message",
+  "localPush.media.roundVideo": "Video message",
+  "localPush.media.sticker": "Sticker",
+  "localPush.media.video": "Video",
+  "localPush.media.audio": "Audio file",
+  "localPush.media.file": "File",
+  "localPush.media.location": "Location",
+  "localPush.media.contact": "Contact",
+  "localPush.media.poll": "Poll",
+  "localPush.menu.statusReady": "Ready",
+  "localPush.menu.statusNoPermission": "Notifications are off in iOS Settings"
+}

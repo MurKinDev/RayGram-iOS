@@ -1,3 +1,8 @@
+submodules/**/.build/*
+Swiftgram/Playground/custom_bazel_path.bzl
+Swiftgram/Playground/codesigning
+buildServer.json
+
 fastlane/README.md
 fastlane/report.xml
 fastlane/test_output/*
@@ -49,7 +54,9 @@ submodules/MtProtoKit/TON/macOS/lib/fift/Lisp.fif
 submodules/MtProtoKit/TON/macOS/lib/fift/Lists.fif
 submodules/MtProtoKit/TON/macOS/lib/fift/Stack.fif
 submodules/MtProtoKit/TON/macOS/lib/fift/TonUtil.fif
-bazel-*
+# bazel's per-workspace convenience symlinks, incl. `bazel-<worktree-dir>` (machine-specific:
+# it points into the output base, which moved wholesale with the Bazel 9.2.0 migration).
+/bazel-*
 bazel-bin
 bazel-bin/*
 bazel-genfiles
@@ -61,7 +68,6 @@ bazel-telegram-ios/*
 bazel-testlogs
 bazel-testlogs/*
 xcodeproj.bazelrc
-.bazelrc
 */*.swp
 *.swp
 build-input/*
@@ -73,12 +79,25 @@ submodules/OpenSSLEncryptionProvider/SharedHeaders/*
 submodules/TelegramCore/FlatSerialization/Sources/*
 .build/**
 **/.build/**
-spm-files
-xcode-files
 /.claude/
 **/.claude/settings.local.json
 /buildbox/*
 **/node_modules/
 tools/sim-watcher/dist/
 .mcp.json
-build-system/raygram_configuration.json
+# Generated from swift_scheme.tl by generate-swiftpm.sh for SwiftPM builds (Bazel generates its own).
+submodules/TelegramApi/Sources/SwiftPMGenerated/
+submodules/TelegramApi/ObjC/SwiftPMGenerated/
+submodules/TelegramApi/Tests/SwiftPMGenerated/
+/Telegram.app/
+build/accessibility/
+*.log
+
+
+# The Lean sync core's SwiftPM copy of its generated sources (submodules/TelegramCore/SyncCore/generate-swiftpm.sh).
+submodules/TelegramCore/Sources/State/Core/SwiftPMGenerated/
+
+/build-system/appstore-configuration.json
+/build-system/sideload-configuration.json
+/build-system/*.local.json
+/build-system/raygram_configuration.json

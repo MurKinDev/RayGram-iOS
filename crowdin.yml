@@ -1,0 +1,6 @@
+files:
+  - source: Raygram/RGStrings/Strings/en.lproj/RGLocalizable.strings
+    translation: /Raygram/RGStrings/Strings/%osx_code%/RGLocalizable.strings
+    translation_replace:
+      zh-Hans: zh-hans
+      zh-Hant: zh-hant

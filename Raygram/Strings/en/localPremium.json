@@ -1,0 +1,21 @@
+{
+  "localPremium.dataCenter": "Data Center",
+  "localPremium.dataCenterInfo": "The datacenter that serves the account and its city in profiles",
+  "localPremium.highQualityStories": "High quality stories",
+  "localPremium.highQualityStoriesInfo": "Stories open in the highest available quality, as for Telegram Premium",
+  "localPremium.master": "Telegram Premium",
+  "localPremium.masterInfo": "Premium features work on this device without a subscription: the star, emoji status, doubled limits, premium stickers and emoji, privacy sections, name and profile colors, story saving and high quality",
+  "localPremium.profile.rayMode": "Ghost Mode in this chat",
+  "localPremium.profile.registrationDate": "Registration date",
+  "localPremium.rayMode.changed": "Ghost Mode: {status}",
+  "localPremium.rayMode.header": "Ghost Mode for this chat",
+  "localPremium.rayMode.statusDefault": "Default",
+  "localPremium.rayMode.statusDisabled": "Always off",
+  "localPremium.rayMode.statusEnabled": "Always on",
+  "localPremium.registrationDate": "Registration date",
+  "localPremium.registrationDateInfo": "The estimated month and year the account was created, with its age, in profiles",
+  "localPremium.similarChannels": "Hide similar channels",
+  "localPremium.similarChannelsInfo": "No «Similar Channels» block in a channel's profile and no recommendation bubble in its chat",
+  "localPremium.subtitle": "Telegram Premium on this device: emoji status, limits, stickers, privacy and profile colors",
+  "localPremium.title": "Local Premium"
+}

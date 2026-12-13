@@ -29,6 +29,20 @@ final class WalletLogger: @unchecked Sendable {
 private func walletContextErrorFields(_ error: Error) -> String {
     let nsError = error as NSError
     var result = "error_type=\(String(reflecting: type(of: error))) error_domain=\(nsError.domain) error_code=\(nsError.code)"
+    switch (error as? WalletGetStateError, error as? WalletGetTransactionsError) {
+    case let (.some(.rpc(code, reason)), _), let (_, .some(.rpc(code, reason))):
+        result += " rpc_code=\(code)"
+        if let reason {
+            result += " rpc_reason=\(reason)"
+        }
+    case (.some(.timedOut), _), (_, .some(.timedOut)):
+        result += " read_timeout=true"
+    default:
+        break
+    }
+    if case let .keychainStatus(status)? = error as? WalletEngineStorageError {
+        result += " keychain_osstatus=\(status)"
+    }
     if let kind = walletContextErrorKind(error) {
         result += " error_kind=\(kind)"
     }
@@ -301,6 +315,7 @@ func tonConnectErrorKind(_ error: Error) -> String? {
         case .keyMismatch: return "ton_connect_key_mismatch"
         case .expired: return "ton_connect_expired"
         case .handledElsewhere: return "ton_connect_handled_elsewhere"
+        case .insufficientBalance: return "ton_connect_insufficient_balance"
         }
     }
     if error is TonConnectSessionError { return "ton_connect_session_failed" }

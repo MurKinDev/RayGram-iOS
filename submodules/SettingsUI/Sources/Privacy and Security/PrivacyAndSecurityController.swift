@@ -2,7 +2,6 @@ import Foundation
 import UIKit
 import Display
 import SwiftSignalKit
-import Postbox
 import TelegramCore
 import TelegramPresentationData
 import TelegramUIPreferences
@@ -569,11 +568,11 @@ private final class PrivacyAndSecurityContextReferenceContentSource: ContextRefe
     }
 
     func transitionInfo() -> ContextControllerReferenceViewInfo? {
-        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: UIScreen.main.bounds, insets: UIEdgeInsets(top: -4.0, left: 0.0, bottom: -4.0, right: 0.0))
+        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: mainWindowScreenBounds, insets: UIEdgeInsets(top: -4.0, left: 0.0, bottom: -4.0, right: 0.0))
     }
 }
 
-private func countForSelectivePeers(_ peers: [PeerId: SelectivePrivacyPeer]) -> Int {
+private func countForSelectivePeers(_ peers: [EnginePeer.Id: SelectivePrivacyPeer]) -> Int {
     var result = 0
     for (_, peer) in peers {
         result += peer.userCount
@@ -1400,7 +1399,7 @@ public func privacyAndSecurityController(
                     }, action: { _, f in
                         f(.default)
                         timeoutAction(value)
-                    }))
+                    }, accessibilityIsSelected: privacySettingsValue.accountRemovalTimeout == value))
                 }
                 timeoutItems.append(.separator)
                 timeoutItems.append(.action(ContextMenuActionItem(text: presentationData.strings.PrivacySettings_DeleteAccountNow, textColor: .destructive, icon: { _ in
@@ -1616,7 +1615,7 @@ public func privacyAndSecurityController(
         
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.PrivacySettings_Title), leftNavigationButton: nil, rightNavigationButton: rightNavigationButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back), animateChanges: false)
         
-        let isPremium = (accountPeer?.isPremium ?? false) || RayGramSettings.localPremium
+        let isPremium = (accountPeer?.isPremium ?? false) || RGLocalPremiumSettings.isEnabled
         let isPremiumDisabled = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isPremiumDisabled
         let localWebBrowserSettings = webBrowserData.0.entries[ApplicationSpecificSharedDataKeys.webBrowserSettings]?.get(WebBrowserSettings.self) ?? WebBrowserSettings.defaultSettings
         let accountWebBrowserSettings = webBrowserData.1?.get(AccountWebBrowserSettings.self) ?? AccountWebBrowserSettings.defaultSettings
@@ -1625,16 +1624,20 @@ public func privacyAndSecurityController(
         let defaultWebBrowser: String
         if accountWebBrowserSettings.openExternalBrowser {
             var defaultExternalBrowser = localWebBrowserSettings.defaultWebBrowser
-            if defaultExternalBrowser == nil || defaultExternalBrowser == "inApp" || defaultExternalBrowser == "inAppSafari" {
-                defaultExternalBrowser = "safari"
-            }
-            if let option = options.first(where: { $0.identifier == defaultExternalBrowser }) {
-                defaultWebBrowser = option.title
+            if defaultExternalBrowser == "inApp" {
+                defaultWebBrowser = presentationData.strings.WebBrowser_InAppSafari
             } else {
-                defaultWebBrowser = "Safari"
+                if defaultExternalBrowser == nil || defaultExternalBrowser == "inAppSafari" {
+                    defaultExternalBrowser = "safari"
+                }
+                if let option = options.first(where: { $0.identifier == defaultExternalBrowser }) {
+                    defaultWebBrowser = option.title
+                } else {
+                    defaultWebBrowser = "Safari"
+                }
             }
         } else {
-            defaultWebBrowser = presentationData.strings.WebBrowser_Telegram
+            defaultWebBrowser = presentationData.strings.WebBrowser_Telegram.replacingOccurrences(of: "Telegram", with: "Swiftgram") /* MARK: Swiftgram */
         }
         
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: privacyAndSecurityControllerEntries(presentationData: presentationData, state: state, privacySettings: privacySettings, accessChallengeData: accessChallengeData.data, blockedPeerCount: blockedPeersState.totalCount, activeWebsitesCount: activeWebsitesState.sessions.count, hasTwoStepAuth: twoStepAuth.0, twoStepAuthData: twoStepAuth.1, hasPasskeys: passkeys.0, displayPasskeys: displayPasskeys, canAutoarchive: canAutoarchive, isPremiumDisabled: isPremiumDisabled, isPremium: isPremium, loginEmail: loginEmail, accountPeer: accountPeer, defaultWebBrowser: defaultWebBrowser, appConfiguration: appConfiguration), style: .blocks, ensureVisibleItemTag: focusOnItemTag, animateChanges: false)

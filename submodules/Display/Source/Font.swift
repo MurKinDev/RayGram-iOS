@@ -155,30 +155,17 @@ public struct Font {
             self.fonts[key] = font
             pthread_rwlock_unlock(&self.lock)
         }
-        
-        func clear() {
-            pthread_rwlock_wrlock(&self.lock)
-            self.fonts.removeAll()
-            pthread_rwlock_unlock(&self.lock)
-        }
     }
 
     private static let cache = Cache()
     
-    public static func clearCache() {
-        self.cache.clear()
-    }
-    
     public static func with(size: CGFloat, design: Design = .regular, weight: Weight = .regular, width: Width = .standard, traits: Traits = []) -> UIFont {
         let key = "\(size)_\(design.key)_\(weight.key)_\(width.key)_\(traits.rawValue)"
+        // RAY: custom font family (RGFontHooks.font); nil = upstream font
+        if let font = RGFontHooks.substitute(RGFontRequest(kind: .composed, size: size, design: design, weight: weight, traits: traits)) { return font }
         
         if let cachedFont = self.cache.get(key) {
             return cachedFont
-        }
-        
-        if let custom = RayGramFontManager.shared.resolveFont(size: size, weight: weight, traits: traits) {
-            self.cache.set(custom, key: key)
-            return custom
         }
         if #available(iOS 13.0, *), design != .camera {
             let descriptor: UIFontDescriptor
@@ -304,30 +291,26 @@ public struct Font {
     }
     
     public static func regular(_ size: CGFloat) -> UIFont {
-        if let custom = RayGramFontManager.shared.resolveFont(size: size, weight: .regular) {
-            return custom
-        }
+        // RAY: custom font family (RGFontHooks.font)
+        if let font = RGFontHooks.substitute(RGFontRequest(kind: .regular, size: size)) { return font }
         return UIFont.systemFont(ofSize: size)
     }
     
     public static func medium(_ size: CGFloat) -> UIFont {
-        if let custom = RayGramFontManager.shared.resolveFont(size: size, weight: .medium) {
-            return custom
-        }
+        // RAY: custom font family (RGFontHooks.font)
+        if let font = RGFontHooks.substitute(RGFontRequest(kind: .medium, size: size)) { return font }
         return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.medium)
     }
     
     public static func semibold(_ size: CGFloat) -> UIFont {
-        if let custom = RayGramFontManager.shared.resolveFont(size: size, weight: .semibold) {
-            return custom
-        }
+        // RAY: custom font family (RGFontHooks.font)
+        if let font = RGFontHooks.substitute(RGFontRequest(kind: .semibold, size: size)) { return font }
         return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.semibold)
     }
     
     public static func bold(_ size: CGFloat) -> UIFont {
-        if let custom = RayGramFontManager.shared.resolveFont(size: size, weight: .bold) {
-            return custom
-        }
+        // RAY: custom font family (RGFontHooks.font)
+        if let font = RGFontHooks.substitute(RGFontRequest(kind: .bold, size: size)) { return font }
         if #available(iOS 8.2, *) {
             return UIFont.boldSystemFont(ofSize: size)
         } else {
@@ -340,13 +323,14 @@ public struct Font {
     }
     
     public static func light(_ size: CGFloat) -> UIFont {
-        if let custom = RayGramFontManager.shared.resolveFont(size: size, weight: .light) {
-            return custom
-        }
+        // RAY: custom font family (RGFontHooks.font)
+        if let font = RGFontHooks.substitute(RGFontRequest(kind: .light, size: size)) { return font }
         return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.light)
     }
     
     public static func semiboldItalic(_ size: CGFloat) -> UIFont {
+        // RAY: custom font family (RGFontHooks.font)
+        if let font = RGFontHooks.substitute(RGFontRequest(kind: .semiboldItalic, size: size)) { return font }
         if let descriptor = UIFont.systemFont(ofSize: size).fontDescriptor.withSymbolicTraits([.traitBold, .traitItalic]) {
             return UIFont(descriptor: descriptor, size: size)
         } else {
@@ -355,6 +339,8 @@ public struct Font {
     }
     
     public static func mediumItalic(_ size: CGFloat) -> UIFont {
+        // RAY: custom font family (RGFontHooks.font)
+        if let font = RGFontHooks.substitute(RGFontRequest(kind: .mediumItalic, size: size)) { return font }
         if let descriptor = UIFont.systemFont(ofSize: size, weight: .medium).fontDescriptor.withSymbolicTraits([.traitItalic]) {
             return UIFont(descriptor: descriptor, size: size)
         } else {
@@ -379,6 +365,8 @@ public struct Font {
     }
     
     public static func italic(_ size: CGFloat) -> UIFont {
+        // RAY: custom font family (RGFontHooks.font)
+        if let font = RGFontHooks.substitute(RGFontRequest(kind: .italic, size: size)) { return font }
         return UIFont.italicSystemFont(ofSize: size)
     }
 }

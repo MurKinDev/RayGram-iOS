@@ -31,17 +31,17 @@ public enum ChatMessageGalleryControllerData {
     case story(Signal<StoryContainerScreen, NoError>)
 }
 
-private func instantPageBlockMedia(pageId: EngineMedia.Id, block: InstantPageBlock, media: [EngineMedia.Id: EngineRawMedia], counter: inout Int) -> [InstantPageGalleryEntry] {
+private func instantPageBlockMedia(pageId: EngineMedia.Id, block: InstantPageBlock, media: [EngineMedia.Id: EngineMedia], counter: inout Int) -> [InstantPageGalleryEntry] {
     switch block {
         case let .image(id, caption, _, _, _):
             if let m = media[id] {
-                let result = [InstantPageGalleryEntry(index: Int32(counter), pageId: pageId, media: InstantPageMedia(index: counter, media: EngineMedia(m), url: nil, caption: caption.text, credit: caption.credit), caption: caption.text, credit: caption.credit, location: InstantPageGalleryEntryLocation(position: Int32(counter), totalCount: 0))]
+                let result = [InstantPageGalleryEntry(index: Int32(counter), pageId: pageId, media: InstantPageMedia(index: counter, media: m, url: nil, caption: caption.text, credit: caption.credit), caption: caption.text, credit: caption.credit, location: InstantPageGalleryEntryLocation(position: Int32(counter), totalCount: 0))]
                 counter += 1
                 return result
             }
         case let .video(id, caption, _, _, _):
             if let m = media[id] {
-                let result = [InstantPageGalleryEntry(index: Int32(counter), pageId: pageId, media: InstantPageMedia(index: counter, media: EngineMedia(m), url: nil, caption: caption.text, credit: caption.credit), caption: caption.text, credit: caption.credit, location: InstantPageGalleryEntryLocation(position: Int32(counter), totalCount: 0))]
+                let result = [InstantPageGalleryEntry(index: Int32(counter), pageId: pageId, media: InstantPageMedia(index: counter, media: m, url: nil, caption: caption.text, credit: caption.credit), caption: caption.text, credit: caption.credit, location: InstantPageGalleryEntryLocation(position: Int32(counter), totalCount: 0))]
                 counter += 1
                 return result
             }
@@ -68,9 +68,10 @@ public func instantPageGalleryMedia(webpageId: EngineMedia.Id, page: InstantPage
     var counter: Int = 0
     
     let page = page._parse()
-    
+    let media = page.media
+
     for block in page.blocks {
-        result.append(contentsOf: instantPageBlockMedia(pageId: webpageId, block: block, media: page.media, counter: &counter))
+        result.append(contentsOf: instantPageBlockMedia(pageId: webpageId, block: block, media: media, counter: &counter))
     }
     
     var found = false
@@ -111,39 +112,18 @@ public func chatMessageGalleryControllerData(
     if message.id.peerId.namespace == Namespaces.Peer.CloudUser && message.id.namespace != Namespaces.Message.Cloud {
         standalone = true
     }
-    
-    var hasMatchingMediaTag = false
-    var hasCheckableMedia = false
-    for media in message.effectiveMedia {
-        if media is TelegramMediaImage {
-            hasCheckableMedia = true
-            if message.tags.contains(.photoOrVideo) {
-                hasMatchingMediaTag = true
-            }
-        } else if let file = media as? TelegramMediaFile {
-            if file.isVideo {
-                hasCheckableMedia = true
-                if file.isAnimated {
-                    if message.tags.contains(.gif) {
-                        hasMatchingMediaTag = true
-                    }
-                } else {
-                    if message.tags.contains(.photoOrVideo) {
-                        hasMatchingMediaTag = true
-                    }
-                }
-            } else if !file.isVoice && !file.isInstantVideo && !file.isSticker {
-                hasCheckableMedia = true
-                if message.tags.contains(.file) {
-                    hasMatchingMediaTag = true
-                }
-            }
-        }
+    var candidateMedia = message.effectiveMedia
+    if case let .richTextMedia(mediaId) = mediaSubject {
+        standalone = true
+        candidateMedia = candidateMedia.filter { $0.id == mediaId }
     }
-    if hasCheckableMedia && !hasMatchingMediaTag {
+    
+    // RAY: self-destructing media shown as ordinary media (RGRestrictionHooks.secretMediaDisplay) is
+    // browsed on its own: such messages carry no media tags, so the chat's media list does not have it
+    if message.rgRawContainsSecretMedia && !message.containsSecretMedia {
         standalone = true
     }
-    
+
     var galleryMedia: EngineRawMedia?
     var otherMedia: EngineRawMedia?
     var instantPageMedia: (TelegramMediaWebpage, [InstantPageGalleryEntry])?
@@ -157,7 +137,7 @@ public func chatMessageGalleryControllerData(
             }
         }
     }
-    for media in message.effectiveMedia {
+    for media in candidateMedia {
         if let poll = media as? TelegramMediaPoll {
             standalone = true
             galleryMedia = poll
@@ -208,7 +188,7 @@ public func chatMessageGalleryControllerData(
             if let instantPage = content.instantPage {
                 if case let .instantPageMedia(tappedMediaId) = mediaSubject {
                     let parsedPage = instantPage._parse()
-                    if let tappedMedia = parsedPage.media[tappedMediaId] {
+                    if let tappedMedia = parsedPage.media[tappedMediaId]?._asMedia() {
                         let medias = instantPageGalleryMedia(webpageId: webpage.webpageId, page: instantPage, galleryMedia: tappedMedia)
                         if !medias.isEmpty {
                             instantPageMedia = (webpage, medias)
@@ -307,7 +287,7 @@ public func chatMessageGalleryControllerData(
             return nil
         } else if let file = galleryMedia as? TelegramMediaFile, file.isMusic || file.isVoice || file.isInstantVideo {
             return .audio(file)
-        } else if let file = galleryMedia as? TelegramMediaFile, file.mimeType == "application/vnd.apple.pkpass" || (file.fileName != nil && file.fileName!.lowercased().hasSuffix(".pkpass")) {
+        } else if let file = galleryMedia as? TelegramMediaFile, file.isPass {
             return .pass(file)
         } else {
             if let file = galleryMedia as? TelegramMediaFile {

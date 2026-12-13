@@ -1,11 +1,13 @@
 import Foundation
 import UIKit
 import AsyncDisplayKit
+import Display
 import TelegramCore
 import TelegramPresentationData
 import AccountContext
 import ChatPresentationInterfaceState
 import ChatNavigationButton
+import RGAppearanceSettings // RAY: chat top bar options
 
 func leftNavigationButtonForChatInterfaceState(_ presentationInterfaceState: ChatPresentationInterfaceState, subject: ChatControllerSubject?, strings: PresentationStrings, currentButton: ChatNavigationButton?, target: Any?, selector: Selector?) -> ChatNavigationButton? {
     if let _ = presentationInterfaceState.interfaceState.selectionState {
@@ -73,10 +75,19 @@ func leftNavigationButtonForChatInterfaceState(_ presentationInterfaceState: Cha
         }
     }
     
+    // RAY: no back button in chats (appearance.chatTopBar.hideBackButton): an empty spacer takes its
+    // place (an empty title has no width, so no glass pill is drawn); the edge swipe still goes back
+    if RGAppearanceSnapshot.current.hideBackButton, case .standard(.default) = presentationInterfaceState.mode {
+        if let currentButton, currentButton.action == .spacer {
+            return currentButton
+        }
+        return ChatNavigationButton(action: .spacer, buttonItem: UIBarButtonItem(title: "", style: .plain, target: nil, action: nil))
+    }
+
     return nil
 }
 
-func rightNavigationButtonForChatInterfaceState(context: AccountContext, presentationInterfaceState: ChatPresentationInterfaceState, strings: PresentationStrings, currentButton: ChatNavigationButton?, target: Any?, selector: Selector?, chatInfoNavigationButton: ChatNavigationButton?, moreInfoNavigationButton: ChatNavigationButton?) -> ChatNavigationButton? {
+func rightNavigationButtonForChatInterfaceState(context: AccountContext, presentationInterfaceState: ChatPresentationInterfaceState, strings: PresentationStrings, currentButton: ChatNavigationButton?, target: Any?, selector: Selector?, chatInfoNavigationButton: ChatNavigationButton?, moreInfoNavigationButton: ChatNavigationButton?, sideListKind: ChatSideListKind?) -> ChatNavigationButton? {
     if case .standard(.previewing) = presentationInterfaceState.mode {
         return nil
     }
@@ -97,6 +108,16 @@ func rightNavigationButtonForChatInterfaceState(context: AccountContext, present
             let buttonItem = UIBarButtonItem(title: strings.Common_Cancel, style: .plain, target: target, action: selector)
             buttonItem.accessibilityLabel = strings.Common_Cancel
             return ChatNavigationButton(action: .cancelMessageSelection, buttonItem: buttonItem)
+        }
+    }
+    
+    if sideListKind != nil {
+        if let currentButton, currentButton.action == .toggleSideList {
+            return currentButton
+        } else {
+            let buttonItem = UIBarButtonItem(image: generateTintedImage(image: UIImage(bundleImageName: "Chat/Title Panels/SideListIcon"), color: presentationInterfaceState.theme.rootController.navigationBar.primaryTextColor), style: .plain, target: target, action: selector)
+            buttonItem.accessibilityLabel = strings.Chat_SideList_Open
+            return ChatNavigationButton(action: .toggleSideList, buttonItem: buttonItem)
         }
     }
     
@@ -238,11 +259,11 @@ func rightNavigationButtonForChatInterfaceState(context: AccountContext, present
     }
     
     if case .scheduledMessages = presentationInterfaceState.subject {
-        return chatInfoNavigationButton
+        return rgChatInfoButton(chatInfoNavigationButton) // RAY: chat top bar: hide the avatar (W2-4)
     }
     
     if case .standard(.previewing) = presentationInterfaceState.mode {
-        return chatInfoNavigationButton
+        return rgChatInfoButton(chatInfoNavigationButton) // RAY: chat top bar: hide the avatar (W2-4)
     } else if let peerId = presentationInterfaceState.chatLocation.peerId {
         if presentationInterfaceState.accountPeerId == peerId {
             var displaySearchButton = false
@@ -252,7 +273,7 @@ func rightNavigationButtonForChatInterfaceState(context: AccountContext, present
             }
             
             if case .scheduledMessages = presentationInterfaceState.subject {
-                return chatInfoNavigationButton
+                return rgChatInfoButton(chatInfoNavigationButton) // RAY: chat top bar: hide the avatar (W2-4)
             } else {
                 displaySearchButton = true
             }
@@ -271,11 +292,25 @@ func rightNavigationButtonForChatInterfaceState(context: AccountContext, present
         }
     }
 
-    return chatInfoNavigationButton
+    return rgChatInfoButton(chatInfoNavigationButton) // RAY: chat top bar: hide the avatar (W2-4)
 }
 
-func secondaryRightNavigationButtonForChatInterfaceState(context: AccountContext, presentationInterfaceState: ChatPresentationInterfaceState, strings: PresentationStrings, currentButton: ChatNavigationButton?, target: Any?, selector: Selector?, chatInfoNavigationButton: ChatNavigationButton?, moreInfoNavigationButton: ChatNavigationButton?) -> ChatNavigationButton? {
+func secondaryRightNavigationButtonForChatInterfaceState(context: AccountContext, presentationInterfaceState: ChatPresentationInterfaceState, strings: PresentationStrings, currentButton: ChatNavigationButton?, target: Any?, selector: Selector?, chatInfoNavigationButton: ChatNavigationButton?, moreInfoNavigationButton: ChatNavigationButton?, sideListKind: ChatSideListKind?) -> ChatNavigationButton? {
     if presentationInterfaceState.interfaceState.selectionState != nil {
+        return nil
+    }
+    if let sideListKind {
+        // Saved Messages keeps its search beside the sidebar button.
+        if case .savedMessages = sideListKind {
+            let isTags = presentationInterfaceState.hasSearchTags
+            if case .search(isTags) = currentButton?.action {
+                return currentButton
+            } else {
+                let buttonItem = UIBarButtonItem(image: isTags ? PresentationResourcesRootController.navigationSearchTagIcon(presentationInterfaceState.theme) : PresentationResourcesRootController.navigationSearchIcon(presentationInterfaceState.theme), style: .plain, target: target, action: selector)
+                buttonItem.accessibilityLabel = strings.Conversation_Search
+                return ChatNavigationButton(action: .search(hasTags: isTags), buttonItem: buttonItem)
+            }
+        }
         return nil
     }
     if case .standard(.default) = presentationInterfaceState.mode {
@@ -285,4 +320,9 @@ func secondaryRightNavigationButtonForChatInterfaceState(context: AccountContext
     }
     
     return nil
+}
+
+// RAY: no peer avatar in the chat header (appearance.chatTopBar.hideAvatar)
+private func rgChatInfoButton(_ button: ChatNavigationButton?) -> ChatNavigationButton? {
+    return RGAppearanceSnapshot.current.hideAvatar ? nil : button
 }

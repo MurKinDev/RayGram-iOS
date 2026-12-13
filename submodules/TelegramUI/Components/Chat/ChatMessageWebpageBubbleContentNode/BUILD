@@ -11,7 +11,6 @@ swift_library(
     ],
     deps = [
         "//submodules/Display",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/AsyncDisplayKit",
         "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/TelegramCore",
@@ -30,6 +29,8 @@ swift_library(
         "//submodules/TelegramUI/Components/Chat/ChatMessageAttachedContentNode",
         "//submodules/TelegramUI/Components/Chat/ChatHistoryEntry",
         "//submodules/TelegramUI/Components/ChatControllerInteraction",
+        # RAY: Swiftgram-parity settings (W5-SG)
+        "//Raygram/Features/Shared:RGFeaturesShared",
     ],
     visibility = [
         "//visibility:public",

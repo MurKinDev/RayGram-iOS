@@ -125,6 +125,20 @@ final class OrderedItemListTable: Table {
     }
     
     func replaceItems(collectionId: Int32, items: [OrderedItemListEntry], operations: inout [Int32: [OrderedItemListOperation]]) {
+        var items = items
+        if Set(items.map({ $0.id.makeData() })).count != items.count {
+            var uniqueItems: [OrderedItemListEntry] = []
+            var seenIds = Set<Data>()
+            for item in items {
+                let idData = item.id.makeData()
+                if !seenIds.contains(idData) {
+                    seenIds.insert(idData)
+                    uniqueItems.append(item)
+                }
+            }
+            items = uniqueItems
+        }
+
         if operations[collectionId] == nil {
             operations[collectionId] = [.replace(items)]
         } else {

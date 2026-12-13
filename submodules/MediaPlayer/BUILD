@@ -2,16 +2,23 @@ load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 
+sgdeps = [
+    "//Raygram/RGSimpleSettings:RGSimpleSettings"
+]
+
 swift_library(
     name = "UniversalMediaPlayer",
     module_name = "UniversalMediaPlayer",
     srcs = glob([
         "Sources/**/*.swift",
-    ]),
+    ]) + [
+        # RAY: playback equalizer instances (W3-1)
+        "//Raygram/Features/Voice:UniversalMediaPlayerSources",
+    ],
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgdeps + [
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/Postbox:Postbox",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
@@ -24,6 +31,10 @@ swift_library(
         "//submodules/Utils/RangeSet:RangeSet",
         "//submodules/TextFormat:TextFormat",
         "//submodules/ManagedFile",
+        "//submodules/HLSPlayback:HLSPlayback",
+        # RAY: playback equalizer DSP (W3-1)
+        "//Raygram/Features/Voice:RGVoiceDSP",
+        "//submodules/AudioFeatureExtraction",
     ],
     visibility = [
         "//visibility:public",
@@ -38,6 +49,9 @@ swift_library(
     ]),
     deps = [
         ":UniversalMediaPlayer",
+        "//submodules/TelegramCore:TelegramCore",
+        "//submodules/HLSPlayback:HLSPlayback",
+        "//submodules/AudioFeatureExtraction",
         "//submodules/Postbox:Postbox",
         "//submodules/TelegramAudio:TelegramAudio",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
@@ -54,6 +68,12 @@ ios_unit_test(
     name = "UniversalMediaPlayerTests",
     minimum_os_version = "15.0",
     runner = ":UniversalMediaPlayerTestRunner",
+    resources = [
+        "Tests/Fixtures/fragment.mp4",
+        "Tests/Fixtures/fragment720.mp4",
+        "Tests/Fixtures/fragment-edit.mp4",
+        "Tests/Fixtures/fragment-videoedit.mp4",
+    ],
     deps = [
         ":UniversalMediaPlayerTestsLib",
     ],
@@ -61,3 +81,6 @@ ios_unit_test(
         "//visibility:public",
     ],
 )
+
+# An fMP4 with H.264 and AAC the broadcast stream player's tests read too (TelegramCallsUITests).
+exports_files(["Tests/Fixtures/fragment.mp4"])

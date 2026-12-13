@@ -1,0 +1,16 @@
+{
+  "localPush.menu.title": "الإشعارات في الخلفية",
+  "localPush.menu.subtitle": "يُظهر الإشعارات أثناء عمل التطبيق في الخلفية (sideload، دون APNs). يُبقي الاتصال حيًا عبر تدفق صوتي صامت — استهلاك إضافي للبطارية.",
+  "localPush.media.photo": "صورة",
+  "localPush.media.voice": "رسالة صوتية",
+  "localPush.media.roundVideo": "رسالة فيديو",
+  "localPush.media.sticker": "ملصق",
+  "localPush.media.video": "فيديو",
+  "localPush.media.audio": "ملف صوتي",
+  "localPush.media.file": "ملف",
+  "localPush.media.location": "الموقع",
+  "localPush.media.contact": "جهة اتصال",
+  "localPush.media.poll": "استطلاع",
+  "localPush.menu.statusReady": "جاهز",
+  "localPush.menu.statusNoPermission": "الإشعارات معطلة في إعدادات iOS"
+}

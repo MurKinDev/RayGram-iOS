@@ -1,5 +1,4 @@
 import Foundation
-import LottieSettings
 import UIKit
 import AsyncDisplayKit
 import ContextUI
@@ -7,28 +6,12 @@ import AnimationUI
 import Display
 import TelegramPresentationData
 import ComponentFlow
-import ComponentDisplayAdapters
 import LottieComponent
-import GlassBackgroundComponent
-import TelegramCore
-
-enum PeerInfoHeaderButtonKey: Hashable {
-    case message
-    case discussion
-    case call
-    case videoCall
-    case voiceChat
-    case mute
-    case more
-    case addMember
-    case search
-    case leave
-    case stop
-    case addContact
-}
+import PeerInfoData
 
 enum PeerInfoHeaderButtonIcon {
     case message
+    case discussion // MARK: Swiftgram
     case call
     case videoCall
     case voiceChat
@@ -61,7 +44,6 @@ final class PeerInfoHeaderButtonNode: HighlightableButtonNode {
     
     let backgroundContainerView: UIView
     let backgroundView: UIView
-    private var glassView: GlassBackgroundView?
     
     init(key: PeerInfoHeaderButtonKey, action: @escaping (PeerInfoHeaderButtonNode, ContextGesture?) -> Void) {
         self.key = key
@@ -201,6 +183,7 @@ final class PeerInfoHeaderButtonNode: HighlightableButtonNode {
                 switch icon {
                 case .message:
                     imageName = "Peer Info/ButtonMessage"
+                case .discussion: imageName = "Chat/Empty Chat/ChannelMessages" // MARK: Swiftgram
                 case .call:
                     imageName = "Peer Info/ButtonCall"
                 case .videoCall:
@@ -222,7 +205,7 @@ final class PeerInfoHeaderButtonNode: HighlightableButtonNode {
                 case .stop:
                     imageName = "Peer Info/ButtonStop"
                 }
-                if let imageName = imageName, let image = generateTintedImage(image: UIImage(bundleImageName: imageName), color: .white) {
+                if let imageName = imageName, let image = generateTintedImage(image: UIImage(bundleImageName: imageName), color: .white, customSize: icon == .discussion ? CGSize(width: 26.0, height: 26.0) : nil /* MARK: Swiftgram */) {
                     let imageRect = CGRect(origin: CGPoint(x: floor((size.width - image.size.width) / 2.0), y: floor((size.height - image.size.height) / 2.0)), size: image.size)
                     context.clip(to: imageRect, mask: image.cgImage!)
                     context.fill(imageRect)
@@ -271,8 +254,7 @@ final class PeerInfoHeaderButtonNode: HighlightableButtonNode {
                 component: AnyComponent(LottieComponent(
                     content: LottieComponent.AppBundleContent(name: animationName),
                     color: foregroundColor,
-                    startingPosition: seekToEnd ? .end : .begin,
-                    lottieSettings: .noAccountFallback
+                    startingPosition: seekToEnd ? .end : .begin
                 )),
                 environment: {},
                 containerSize: iconSize
@@ -319,70 +301,18 @@ final class PeerInfoHeaderButtonNode: HighlightableButtonNode {
         
         transition.updateSublayerTransformScale(node: self.contentNode, scale: 1.0 * fraction + 0.001 * (1.0 - fraction))
         
-        let isLiquidGlass = RayGramSettings.liquidGlassProfile
-        let cornerRadius: CGFloat = isLiquidGlass ? (backgroundFrame.height * 0.5) : min(16.0, backgroundFrame.height * 0.5)
-        
-        transition.updateCornerRadius(layer: self.backgroundView.layer, cornerRadius: cornerRadius)
+        transition.updateCornerRadius(layer: self.backgroundView.layer, cornerRadius: min(16.0, backgroundFrame.height * 0.5))
         // The context source contains only the foreground; its backdrop is a
         // separate shared-blur mask. Match both its rounded shape and its visible
         // bounds, including a partially collapsed header.
-        self.referenceNode.contextMenuSourcePath = UIBezierPath(roundedRect: backgroundFrame, cornerRadius: cornerRadius)
-        
-        if isLiquidGlass {
-            let glassView: GlassBackgroundView
-            if let current = self.glassView {
-                glassView = current
-            } else {
-                let current = GlassBackgroundView()
-                current.isUserInteractionEnabled = false
-                self.glassView = current
-                self.referenceNode.view.insertSubview(current, at: 0)
-                glassView = current
-            }
-            
-            if backgroundFrame.width > 0.0 && backgroundFrame.height > 0.0 {
-                glassView.isHidden = false
-                transition.updateFrame(view: glassView, frame: backgroundFrame)
-                
-                let tintColor: GlassBackgroundView.TintColor
-                if backgroundColor != .clear && backgroundColor != presentationData.theme.list.itemBlocksBackgroundColor {
-                    tintColor = .init(kind: .custom(style: .default, color: backgroundColor))
-                } else {
-                    tintColor = .init(kind: .panel)
-                }
-                
-                glassView.update(
-                    size: backgroundFrame.size,
-                    cornerRadius: cornerRadius,
-                    isDark: presentationData.theme.overallDarkAppearance,
-                    tintColor: tintColor,
-                    isInteractive: true,
-                    transition: ComponentTransition(transition)
-                )
-            } else {
-                glassView.isHidden = true
-            }
-            self.referenceNode.additionalContextMenuSourceViews = [glassView]
-            
-            self.textNode.isHidden = true
-            let iconY = floorToScreenPixels((size.height - iconSize.height) / 2.0)
-            let iconFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - iconSize.width) / 2.0), y: iconY), size: iconSize)
-            transition.updateFrame(node: self.iconNode, frame: iconFrame)
-            if let animatedIconView = self.animatedIcon?.view {
-                transition.updateFrame(view: animatedIconView, frame: iconFrame)
-            }
-        } else {
-            if let glassView = self.glassView {
-                glassView.isHidden = true
-            }
-            self.referenceNode.additionalContextMenuSourceViews = [self.backgroundView]
-            self.textNode.isHidden = false
-            transition.updateFrame(node: self.iconNode, frame: CGRect(origin: CGPoint(x: floor((size.width - iconSize.width) / 2.0), y: 1.0), size: iconSize))
-            if let animatedIconView = self.animatedIcon?.view {
-                transition.updateFrame(view: animatedIconView, frame: CGRect(origin: CGPoint(x: floor((size.width - iconSize.width) / 2.0), y: 1.0), size: iconSize))
-            }
-            transition.updateFrameAdditiveToCenter(node: self.textNode, frame: CGRect(origin: CGPoint(x: floor((size.width - titleSize.width) / 2.0), y: size.height - titleSize.height - 9.0), size: titleSize))
+        self.referenceNode.contextMenuSourcePath = UIBezierPath(roundedRect: backgroundFrame, cornerRadius: min(16.0, backgroundFrame.height * 0.5))
+        //self.backgroundNode.update(size: backgroundFrame.size, cornerRadius: min(11.0, backgroundFrame.height * 0.5), transition: transition)
+        //self.backgroundNode.updateColor(color: backgroundColor, transition: transition)
+        transition.updateFrame(node: self.iconNode, frame: CGRect(origin: CGPoint(x: floor((size.width - iconSize.width) / 2.0), y: 1.0), size: iconSize))
+        if let animatedIconView = self.animatedIcon?.view {
+            transition.updateFrame(view: animatedIconView, frame: CGRect(origin: CGPoint(x: floor((size.width - iconSize.width) / 2.0), y: 1.0), size: iconSize))
         }
+        transition.updateFrameAdditiveToCenter(node: self.textNode, frame: CGRect(origin: CGPoint(x: floor((size.width - titleSize.width) / 2.0), y: size.height - titleSize.height - 9.0), size: titleSize))
         
         self.referenceNode.frame = self.containerNode.bounds
         self.updateContextMenuBackground()

@@ -13,6 +13,8 @@ import ItemListPeerActionItem
 import UndoUI
 import WebKit
 import PersistentStringHash
+import RGCore // RAY: RayGram strings (W5-SG)
+import RGFeaturesShared // RAY: Swiftgram-parity settings (W5-SG)
 
 private final class WebBrowserSettingsControllerArguments {
     let context: AccountContext
@@ -329,12 +331,18 @@ private func webBrowserSettingsControllerEntries(context: AccountContext, presen
     let defaultExternalBrowser = localSettings.defaultWebBrowser ?? "default"
     
     entries.append(.browserHeader(presentationData.theme, presentationData.strings.WebBrowser_OpenLinksIn_Title))
-    entries.append(.browser(presentationData.theme, presentationData.strings.WebBrowser_Telegram, nil, nil, !accountSettings.openExternalBrowser, 0))
-        
-    var index: Int32 = 1
+    entries.append(.browser(presentationData.theme, presentationData.strings.WebBrowser_Telegram.replacingOccurrences(of: "Telegram", with: "RayGram"), nil, nil, !accountSettings.openExternalBrowser, 0))
+        // MARK: Swiftgram
+    entries.append(.browser(presentationData.theme, presentationData.strings.WebBrowser_InAppSafari, .safari, "inApp", accountSettings.openExternalBrowser && localSettings.defaultWebBrowser == "inApp", 1))
+    var index: Int32 = 2
     for option in options {
         entries.append(.browser(presentationData.theme, option.title, option.application, option.identifier, accountSettings.openExternalBrowser && option.identifier == defaultExternalBrowser, index))
         index += 1
+    }
+    // RAY: «Больше браузеров» — Safari inside the app and the system's default browser (RGExtrasPolicy.allowsMoreBrowsers)
+    if RGExtrasPolicy.allowsMoreBrowsers {
+        entries.append(.browser(presentationData.theme, RGAppStrings.Extras.Browser.inAppSafari, .safari, RGExtrasPolicy.inAppSafariBrowserIdentifier, accountSettings.openExternalBrowser && localSettings.defaultWebBrowser == RGExtrasPolicy.inAppSafariBrowserIdentifier, 90))
+        entries.append(.browser(presentationData.theme, RGAppStrings.Extras.Browser.system, nil, RGExtrasPolicy.systemBrowserIdentifier, accountSettings.openExternalBrowser && localSettings.defaultWebBrowser == RGExtrasPolicy.systemBrowserIdentifier, 91))
     }
     
     entries.append(.browserInfo(presentationData.theme, presentationData.strings.WebBrowser_OpenLinksInfo))

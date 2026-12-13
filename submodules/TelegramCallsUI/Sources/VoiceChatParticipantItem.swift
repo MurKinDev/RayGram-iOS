@@ -467,7 +467,7 @@ class VoiceChatParticipantItemNode: ItemListRevealOptionsItemNode {
                                 }
                                 strongSelf.avatarListNode?.controlsContainerNode.alpha = 0.0
                                 let pinchController = makePinchController(sourceNode: sourceNode, getContentAreaInScreenSpace: {
-                                    return UIScreen.main.bounds
+                                    return mainWindowScreenBounds
                                 })
                                 item.context.sharedContext.mainWindow?.presentInGlobalOverlay(pinchController)
                             }
@@ -840,9 +840,7 @@ class VoiceChatParticipantItemNode: ItemListRevealOptionsItemNode {
             var titleIconsWidth: CGFloat = 0.0
             
             var credibilityIcon: EmojiStatusComponent.Content?
-            if RayGramSettings.isDeveloper(enginePeer: item.peer) {
-                credibilityIcon = .devBadge
-            } else if item.peer.isScam {
+            if item.peer.isScam {
                 credibilityIcon = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_ScamAccount.uppercased())
             } else if item.peer.isFake {
                 credibilityIcon = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_FakeAccount.uppercased())
@@ -861,8 +859,6 @@ class VoiceChatParticipantItemNode: ItemListRevealOptionsItemNode {
                     let textString = NSAttributedString(string: string, font: Font.bold(10.0), textColor: .black, paragraphAlignment: .center)
                     let stringRect = textString.boundingRect(with: CGSize(width: 100.0, height: 16.0), options: .usesLineFragmentOrigin, context: nil)
                     titleIconsWidth += floor(stringRect.width) + 11.0
-                case .devBadge:
-                    titleIconsWidth += 34.0
                 default:
                     titleIconsWidth += 16.0
                 }
@@ -920,7 +916,7 @@ class VoiceChatParticipantItemNode: ItemListRevealOptionsItemNode {
                     animationFrame = CGRect(x: params.width - animationSize.width - 6.0 - params.rightInset, y: floor((layout.contentSize.height - animationSize.height) / 2.0) + 1.0, width: animationSize.width, height: animationSize.height)
                     titleFrame = CGRect(origin: CGPoint(x: leftInset, y: verticalInset + verticalOffset), size: titleLayout.size)
                                        
-                    var extractedRect = CGRect(origin: CGPoint(), size: layout.contentSize).insetBy(dx: params.leftInset, dy: 0.0)
+                    var extractedRect = CGRect(origin: CGPoint(), size: layout.contentSize).inset(by: UIEdgeInsets(top: 0.0, left: params.leftInset, bottom: 0.0, right: params.rightInset))
                     var extractedHeight = extractedRect.height + expandedStatusLayout.height - statusLayout.height
                     var extractedVerticalOffset: CGFloat = 0.0
                     if item.peer.smallProfileImage != nil {

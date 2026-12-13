@@ -90,15 +90,13 @@ public final class PeerNameTextComponent: Component {
         func update(component: PeerNameTextComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<Empty>, transition: ComponentTransition) -> CGSize {
             var iconContent: EmojiStatusComponent.Content?
             if let peer = component.peer {
-                if RayGramSettings.isDeveloper(enginePeer: peer) {
-                    iconContent = .devBadge
-                } else if peer.isScam {
+                if peer.isScam {
                     iconContent = .text(color: UIColor(rgb: 0xeb5545), string: component.strings.Message_ScamAccount.uppercased())
                 } else if peer.isFake {
                     iconContent = .text(color: UIColor(rgb: 0xeb5545), string: component.strings.Message_FakeAccount.uppercased())
                 }
                 
-                if peer.isVerified && iconContent != .devBadge {
+                if peer.isVerified {
                     iconContent = .verified(fillColor: component.iconBackgroundColor, foregroundColor: component.iconForegroundColor, sizeType: .compact)
                 }
             }
@@ -135,6 +133,22 @@ public final class PeerNameTextComponent: Component {
                 transition.setPosition(view: titleView, position: titleFrame.origin)
                 titleView.bounds = CGRect(origin: CGPoint(), size: titleFrame.size)
             }
+            
+            // VoiceOver: the name and the badge after it (verified, scam, fake) are one piece of text, which an
+            // enclosing button reads as part of its label.
+            var accessibilityLabel = titleText
+            if let peer = component.peer {
+                if peer.isScam {
+                    accessibilityLabel += ", " + component.strings.Message_ScamAccount
+                } else if peer.isFake {
+                    accessibilityLabel += ", " + component.strings.Message_FakeAccount
+                } else if peer.isVerified {
+                    accessibilityLabel += ", " + component.strings.VoiceOver_Common_Verified
+                }
+            }
+            self.isAccessibilityElement = true
+            self.accessibilityLabel = accessibilityLabel
+            self.accessibilityTraits = .staticText
             
             var size = CGSize(width: titleFrame.maxX, height: titleSize.height)
             

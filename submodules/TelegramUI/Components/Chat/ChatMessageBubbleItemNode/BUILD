@@ -1,17 +1,32 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 
+sgdeps = [
+    "//Raygram/RGStrings:RGStrings",
+    "//Raygram/RGSimpleSettings:RGSimpleSettings",
+    "//submodules/TranslateUI:TranslateUI"
+]
+
+sgsrc = [
+    "//Raygram/RGDoubleTapMessageAction:RGDoubleTapMessageAction"
+]
+
 swift_library(
     name = "ChatMessageBubbleItemNode",
     module_name = "ChatMessageBubbleItemNode",
-    srcs = glob([
+    srcs = sgsrc + glob([
         "Sources/**/*.swift",
-    ]),
+    ]) + [
+        # RAY: call-site helpers of the bubble (taps, quick translate button)
+        "//Raygram/RGHooks:ChatMessageBubbleItemNodeHookSources",
+    ],
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgdeps + [
+        # RAY: RayGram hook points
+        "//Raygram/RGCore:RGCore",
+        "//Raygram/RGHooks:RGHooks",
         "//submodules/AsyncDisplayKit",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/Display",
         "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/Postbox",
@@ -80,6 +95,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Chat/ChatMessageRestrictedBubbleContentNode",
         "//submodules/TelegramUI/Components/Chat/ChatMessageStoryMentionContentNode",
         "//submodules/TelegramUI/Components/Chat/ChatMessageUnsupportedBubbleContentNode",
+        "//submodules/TelegramUI/Components/Chat/ChatMessageWidgetBubbleContentNode",
         "//submodules/TelegramUI/Components/Chat/ChatMessageWallpaperBubbleContentNode",
         "//submodules/TelegramUI/Components/Chat/ChatMessageGiftBubbleContentNode",
         "//submodules/TelegramUI/Components/Chat/ChatMessageGiftOfferBubbleContentNode",

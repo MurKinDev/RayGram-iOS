@@ -1,4 +1,5 @@
 import Foundation
+import SwiftSignalKit
 import TelegramCore
 
 @available(macOS 10.15, *)
@@ -13,7 +14,7 @@ extension WalletContextImpl {
         if force {
             self.deferredSynchronizationScope.formUnion(scope)
         }
-        guard self.canUseNetworkRuntime, case .wallet = self.currentState.phase else { return }
+        guard self.canUseNetworkRuntime, self.currentState.canRefreshOverview else { return }
         guard force || self.hasActiveWalletRefreshDemand
             || !self.pendingScreenSynchronizationScope.isEmpty
             || !self.deferredSynchronizationScope.isEmpty else { return }
@@ -93,6 +94,7 @@ extension WalletContextImpl {
         guard self.isCurrentSynchronization(taskId, generation: generation) else { return }
         self.synchronizationGate.completedResource(.account)
         self.completedSynchronizationResource(.account, queued: self.synchronizationGate.queuedScope)
+        guard !self.currentState.isReadOnly else { return }
         if self.streamingPresentationOverlay.hasUnreconciledBalance {
             self.retryStreamingSynchronizationIfNeeded(scope: [.account, .transactions])
         } else if case .stale = self.currentState.balance {
@@ -101,7 +103,8 @@ extension WalletContextImpl {
     }
 
     private func resolveEnginePendingIfRequested(_ scope: WalletSynchronizationScope, taskId: UUID, generation: UInt64) async {
-        guard scope.contains(.account), self.isCurrentSynchronization(taskId, generation: generation) else { return }
+        guard scope.contains(.account), self.isCurrentSynchronization(taskId, generation: generation),
+              case .wallet = self.currentState.phase else { return }
         do {
             _ = try await self.runtime.resolvePending()
         } catch is CancellationError {
@@ -122,6 +125,7 @@ extension WalletContextImpl {
                 outbound: true,
                 offset: "",
                 limit: Int32(walletTransactionFetchLimit))
+                |> timeout(15.0, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.timedOut))
             )
         }
         guard self.isCurrentSynchronization(taskId, generation: generation) else { return }
@@ -198,9 +202,11 @@ extension WalletContextImpl {
         do {
             let page = try await WalletSignalRequestContext<WalletNfts>().run(
                 self.engine.wallet.getNfts(offset: "", limit: walletCollectiblesFetchLimit)
+                |> timeout(15.0, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.generic))
             )
             guard self.isCurrentCollectiblesSynchronization(taskId, observationId: observationId) else { return }
             self.replaceCollectibles(try self.currentState.collectibles.applying(page, offset: "", refresh: true))
+            self.reconcileCardStickers(self.currentState.collectibles)
         } catch {
             guard self.isCurrentCollectiblesSynchronization(taskId, observationId: observationId) else { return }
             if !(error is CancellationError) {

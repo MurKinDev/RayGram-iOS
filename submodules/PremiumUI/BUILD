@@ -48,6 +48,10 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+sgdeps = [
+    "//Raygram/RGStrings:RGStrings"
+]
+
 swift_library(
     name = "PremiumUI",
     module_name = "PremiumUI",
@@ -60,9 +64,8 @@ swift_library(
     data = [
         ":PremiumUIBundle",
     ],
-    deps = [
+    deps = sgdeps + [
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/Display:Display",
         "//submodules/Postbox:Postbox",
@@ -128,6 +131,8 @@ swift_library(
         "//submodules/TelegramUI/Components/Gifts/TableComponent",
         "//submodules/TelegramUI/Components/Gifts/PeerTableCellComponent",
         "//submodules/TelegramUI/Components/AlertComponent",
+        "//submodules/TelegramUI/Components/AlertComponent/AlertTransferHeaderComponent",
+        "//submodules/TelegramUI/Components/AvatarComponent",
     ],
     visibility = [
         "//visibility:public",

@@ -1,10 +1,13 @@
+// MARK: Swiftgram
+import RGStrings
+//
+
 import Foundation
 import UIKit
 import Intents
 import TelegramPresentationData
 import TelegramUIPreferences
 import SwiftSignalKit
-import Postbox
 import TelegramCore
 import Display
 import LegacyComponents
@@ -33,6 +36,8 @@ import PhoneNumberFormat
 import AttachmentUI
 import MinimizedContainer
 import BrowserUI
+import NewsFeedSupport
+import RGFeaturesShared // RAY: Swiftgram-parity settings (W5-SG)
 
 final class UnauthorizedApplicationContext {
     let sharedContext: SharedAccountContextImpl
@@ -151,11 +156,14 @@ final class AuthorizedApplicationContext {
     
     private var applicationInForegroundDisposable: Disposable?
     
+    private var showContactsTab: Bool // MARK: Swiftgram
     private var showCallsTab: Bool
     private var showCallsTabDisposable: Disposable?
+    private var newsDefaultVisibility: Bool?
+    private var showNewsTabDisposable: Disposable?
     private var enablePostboxTransactionsDiposable: Disposable?
     
-    init(sharedApplicationContext: SharedApplicationContext, mainWindow: Window1, context: AccountContextImpl, accountManager: AccountManager<TelegramAccountManagerTypes>, showCallsTab: Bool, reinitializedNotificationSettings: @escaping () -> Void) {
+    init(sharedApplicationContext: SharedApplicationContext, mainWindow: Window1, context: AccountContextImpl, accountManager: AccountManager<TelegramAccountManagerTypes>, showContactsTab: Bool, /* MARK: Swiftgram */ showCallsTab: Bool, reinitializedNotificationSettings: @escaping () -> Void) {
         self.sharedApplicationContext = sharedApplicationContext
         
         setupLegacyComponents(context: context)
@@ -165,8 +173,16 @@ final class AuthorizedApplicationContext {
         self.lockedCoveringView = LockedWindowCoveringView(theme: presentationData.theme)
         
         self.context = context
-        
+        self.showContactsTab = showContactsTab // MARK: Swiftgram
+
         self.showCallsTab = showCallsTab
+        let appConfiguration = context.currentAppConfiguration.with { $0 }
+        let hasTelegramPremium = context.hasTelegramPremium
+        self.newsDefaultVisibility = isNewsFeedEnabled(appConfiguration: appConfiguration, isPremium: hasTelegramPremium) ? hasTelegramPremium : nil
+        // Before the root controller: its chat list comes from the factory, which follows this decision.
+        let _ = context.sharedContextImpl.latchChatListV2(appConfiguration: context.currentAppConfiguration.with { $0 }, accountId: context.account.id)
+        // Before the root controller too: its Settings tab follows this decision.
+        let _ = context.sharedContextImpl.latchSettingsV2(appConfiguration: context.currentAppConfiguration.with { $0 }, accountId: context.account.id)
         
         self.notificationController = NotificationContainerController(context: context)
         
@@ -249,7 +265,7 @@ final class AuthorizedApplicationContext {
         }
         
         if self.rootController.rootTabController == nil {
-            self.rootController.addRootControllers(showCallsTab: self.showCallsTab)
+            self.rootController.addRootControllers(showCallsTab: self.showCallsTab, showContactsTab: self.showContactsTab, newsDefaultVisibility: self.newsDefaultVisibility)
         }
         if let tabsController = self.rootController.viewControllers.first as? TabBarController, !tabsController.controllers.isEmpty, tabsController.selectedIndex >= 0 {
             let controller = tabsController.controllers[tabsController.selectedIndex]
@@ -263,9 +279,13 @@ final class AuthorizedApplicationContext {
         }
         
         let accountId = context.account.id
+        let network = context.account.network
         self.loggedOutDisposable.set((context.account.loggedOut
-        |> deliverOnMainQueue).start(next: { [weak self] value in
+        |> deliverOnMainQueue).start(next: { [weak self, weak network] value in
             if value {
+                if let network = network {
+                    LoginDiagnostics.shared.record(.accountLoggedOut, network: network)
+                }
                 Logger.shared.log("ApplicationContext", "account logged out")
                 let _ = logoutFromAccount(id: accountId, accountManager: accountManager, alreadyLoggedOutRemotely: false).start()
                 if let strongSelf = self {
@@ -292,7 +312,7 @@ final class AuthorizedApplicationContext {
 
         let engine = context.engine
         self.notificationMessagesDisposable.set((context.account.stateManager.notificationMessages
-        |> mapToSignal { messageList -> Signal<[([Message], PeerGroupId, Bool, MessageHistoryThreadData?)], NoError> in
+        |> mapToSignal { messageList in
             return engine.data.get(EngineDataMap(
                 messageList.compactMap { item -> TelegramEngine.EngineData.Item.Messages.ChatListIndex? in
                     if let message = item.0.first {
@@ -302,7 +322,7 @@ final class AuthorizedApplicationContext {
                     }
                 }
             ))
-            |> map { chatListIndexMap -> [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)] in
+            |> map { chatListIndexMap in
                 return messageList.filter { item in
                     guard let message = item.0.first else {
                         return false
@@ -373,7 +393,10 @@ final class AuthorizedApplicationContext {
                             guard !locked else {
                                 return
                             }
-                            let isMuted = firstMessage.attributes.contains(where: { attribute in
+                            // RAY: «Закреплённые» / «Упоминания» modes apply to the in-app banner too (RGNotificationFilter)
+                            let rgMode = RGNotificationFilter.inAppDecision(message: firstMessage, accountId: strongSelf.context.account.id)
+                            if rgMode == .disabled { return }
+                            let isMuted = rgMode == .silent || firstMessage.attributes.contains(where: { attribute in // RAY: + silent mode
                                 if let attribute = attribute as? NotificationInfoMessageAttribute {
                                     return attribute.flags.contains(.muted)
                                 } else {
@@ -417,6 +440,7 @@ final class AuthorizedApplicationContext {
                                 }
                             }
                             
+                            if RGContentPrivacyHooks.hidesContent(accountId: strongSelf.context.account.id, peerId: firstMessage.id.peerId) { return } // RAY: no banner with the text of a protected chat (RGContentPrivacyHooks.hidesContent)
                             if inAppNotificationSettings.displayPreviews {
                                 let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
                                 strongSelf.notificationController.enqueue(ChatMessageNotificationItem(context: strongSelf.context, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, messages: messages, threadData: threadData, tapAction: {
@@ -762,7 +786,10 @@ final class AuthorizedApplicationContext {
                     } else {
                         actions = [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]
                     }
-                    let controller = textAlertController(context: strongSelf.context, title: nil, text: text, actions: actions)
+                    // MARK: Swiftgram
+                    let sgText = isDropAuth ? "AuthorizationError.Notice".i18n(presentationData.strings.baseLanguageCode) + "\n" + "AuthorizationError.PossibleReasons".i18n(presentationData.strings.baseLanguageCode) + "\n\n\(text)"  : text
+                    let controller = textAlertController(context: strongSelf.context, title: nil, text: RGExtrasPolicy.loggedOutAlertText(sgText, isDropAuth: isDropAuth), actions: actions) // RAY: «Причина выхода» (RGExtrasPolicy)
+                    //
                     (strongSelf.rootController.viewControllers.last as? ViewController)?.present(controller, in: .window(.root))
                 }
             }
@@ -786,10 +813,10 @@ final class AuthorizedApplicationContext {
             }
         }
         self.context.account.importableContacts.set(optionalImportableContacts)
-        self.context.sharedContext.deviceContactPhoneNumbers.set(optionalImportableContacts
+        self.context.sharedContext.deviceContactPhoneNumbers.set(.single(Set()) |> then(optionalImportableContacts
         |> map { contacts in
             return Set(contacts.keys.map { cleanPhoneNumber($0.rawValue) })
-        })
+        }))
         
         let previousTheme = Atomic<PresentationTheme?>(value: nil)
         self.presentationDataDisposable = (context.sharedContext.presentationData
@@ -802,21 +829,51 @@ final class AuthorizedApplicationContext {
             }
         })
         
+        // MARK: Swiftgram
         let showCallsTabSignal = context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.callListSettings])
-        |> map { sharedData -> Bool in
-            var value = CallListSettings.defaultSettings.showTab
+        |> map { sharedData -> (Bool, Bool) in
+            var showCallsTabValue = CallListSettings.defaultSettings.showTab
+            var showContactsTabValue = CallListSettings.defaultSettings.showContactsTab
             if let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.callListSettings]?.get(CallListSettings.self) {
-                value = settings.showTab
+                showCallsTabValue = settings.showTab
+                showContactsTabValue = settings.showContactsTab
             }
-            return value
+            return (showContactsTabValue, showCallsTabValue)
         }
-        self.showCallsTabDisposable = (showCallsTabSignal |> deliverOnMainQueue).start(next: { [weak self] value in
+        self.showCallsTabDisposable = (showCallsTabSignal |> deliverOnMainQueue).start(next: { [weak self] showContactsTabValue, showCallsTabValue in
             if let strongSelf = self {
-                if strongSelf.showCallsTab != value {
-                    strongSelf.showCallsTab = value
-                    strongSelf.rootController.updateRootControllers(showCallsTab: value)
+                var needControllersUpdate = false
+                if strongSelf.showCallsTab != showCallsTabValue {
+                    needControllersUpdate = true
+                    strongSelf.showCallsTab = showCallsTabValue
+                }
+                if strongSelf.showContactsTab != showContactsTabValue {
+                    needControllersUpdate = true
+                    strongSelf.showContactsTab = showContactsTabValue
+                }
+                if needControllersUpdate {
+                    strongSelf.rootController.updateRootControllers(showCallsTab: showCallsTabValue, showContactsTab: showContactsTabValue, newsDefaultVisibility: strongSelf.newsDefaultVisibility)
                 }
             }
+        })
+        //
+
+        let hasTelegramPremiumSignal = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+        |> map { peer -> Bool in
+            return peer?.hasTelegramPremium ?? false
+        }
+        |> distinctUntilChanged
+        self.showNewsTabDisposable = (combineLatest(context.appConfiguration, hasTelegramPremiumSignal)
+        |> map { appConfiguration, hasTelegramPremium -> Bool? in
+            return isNewsFeedEnabled(appConfiguration: appConfiguration, isPremium: hasTelegramPremium) ? hasTelegramPremium : nil
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] value in
+            guard let self, self.newsDefaultVisibility != value else {
+                return
+            }
+            self.newsDefaultVisibility = value
+            self.rootController.updateRootControllers(showCallsTab: self.showCallsTab, showContactsTab: self.showContactsTab, newsDefaultVisibility: value)
         })
         
         self.rootController.setForceInCallStatusBar((self.context.sharedContext as! SharedAccountContextImpl).currentCallStatusBarNode)
@@ -830,6 +887,7 @@ final class AuthorizedApplicationContext {
     
     deinit {
         self.context.account.postbox.clearCaches()
+        self.showNewsTabDisposable?.dispose()
         self.context.account.shouldKeepOnlinePresence.set(.single(false))
         self.context.account.shouldBeServiceTaskMaster.set(.single(.never))
         self.loggedOutDisposable.dispose()
@@ -852,7 +910,7 @@ final class AuthorizedApplicationContext {
         self.rootController.pushViewController(notificationsAndSoundsController(context: self.context, exceptionsList: nil))
     }
     
-    func startCall(peerId: PeerId, isVideo: Bool) {
+    func startCall(peerId: EnginePeer.Id, isVideo: Bool) {
         guard let appLockContext = self.context.sharedContext.appLockContext as? AppLockContextImpl else {
             return
         }
@@ -869,7 +927,10 @@ final class AuthorizedApplicationContext {
         }))
     }
     
-    func openChatWithPeerId(peerId: PeerId, threadId: Int64?, messageId: MessageId? = nil, activateInput: Bool = false, storyId: StoryId?, openAppIfAny: Bool = false, alwaysKeepMessageId: Bool = false) {
+    /// `completion` gets the controller the open put on the navigation stack (the chat, which may be the one already on
+    /// screen, or a forum's topic list), or nil when it opened nothing there. It may come before that controller is on
+    /// screen, and a few routes never report (a story, age verification, Saved Messages opening as a profile).
+    func openChatWithPeerId(peerId: EnginePeer.Id, threadId: Int64?, messageId: EngineMessage.Id? = nil, activateInput: Bool = false, storyId: EngineStoryId?, openAppIfAny: Bool = false, alwaysKeepMessageId: Bool = false, completion: @escaping (ViewController?) -> Void = { _ in }) {
         if let storyId {
             var controllers = self.rootController.viewControllers
             controllers = controllers.filter { c in
@@ -880,9 +941,13 @@ final class AuthorizedApplicationContext {
             }
             self.rootController.setViewControllers(controllers, animated: false)
             
-            self.rootController.chatListController?.openStoriesFromNotification(peerId: storyId.peerId, storyId: storyId.id)
+            if let chatListController = self.rootController.chatListController {
+                chatListController.openStoriesFromNotification(peerId: storyId.peerId, storyId: storyId.id)
+            } else {
+                completion(nil)
+            }
         } else {
-            var visiblePeerId: PeerId?
+            var visiblePeerId: EnginePeer.Id?
             if let controller = self.rootController.topViewController as? ChatControllerImpl, controller.chatLocation.peerId == peerId, controller.chatLocation.threadId == threadId {
                 visiblePeerId = peerId
             }
@@ -908,6 +973,7 @@ final class AuthorizedApplicationContext {
                     isOutgoingMessage
                 ).start(next: { peer, isOutgoingMessage in
                     guard let peer = peer else {
+                        completion(nil)
                         return
                     }
                     
@@ -936,10 +1002,17 @@ final class AuthorizedApplicationContext {
                             payload: nil,
                             verifyAgeCompletion: nil
                         )
+                        completion(nil)
                     } else {
-                        self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: self.rootController, context: self.context, chatLocation: chatLocation, subject: alwaysKeepMessageId || isOutgoingMessage ? messageId.flatMap { .message(id: .id($0), highlight: ChatControllerSubject.MessageHighlight(quote: nil), timecode: nil, setupReply: false) } : nil, activateInput: activateInput ? .text : nil))
+                        self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: self.rootController, context: self.context, chatLocation: chatLocation, subject: alwaysKeepMessageId || isOutgoingMessage ? messageId.flatMap { .message(id: .id($0), highlight: ChatControllerSubject.MessageHighlight(quote: nil), timecode: nil, setupReply: false) } : nil, activateInput: activateInput ? .text : nil, completion: { controller in
+                            completion(controller)
+                        }, chatListCompletion: { controller in
+                            completion(controller)
+                        }))
                     }
                 })
+            } else {
+                completion(nil)
             }
         }
     }

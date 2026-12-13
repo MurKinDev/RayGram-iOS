@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import TelegramPresentationData
 import DeviceAccess
+import RGHooks // RAY: feature quick actions (RGAppShortcutHooks)
 
 enum ApplicationShortcutItemType: String {
     case search
@@ -10,17 +11,23 @@ enum ApplicationShortcutItemType: String {
     case savedMessages
     case account
     case appIcon
+    case rgFeature // RAY: a feature's quick action; it goes out with its own type string (`rgFeatureItem.type`)
 }
 
 struct ApplicationShortcutItem: Equatable {
     let type: ApplicationShortcutItemType
     let title: String
     let subtitle: String?
+    var rgFeatureItem: RGAppShortcutItem? = nil // RAY: set for `.rgFeature` only
 }
 
 @available(iOS 9.1, *)
 extension ApplicationShortcutItem {
     func shortcutItem() -> UIApplicationShortcutItem {
+        // RAY: a feature's quick action keeps its own type and SF Symbol (RGAppShortcutHooks)
+        if let rgFeatureItem = self.rgFeatureItem {
+            return UIApplicationShortcutItem(type: rgFeatureItem.type, localizedTitle: rgFeatureItem.title, localizedSubtitle: rgFeatureItem.subtitle, icon: UIApplicationShortcutIcon(systemImageName: rgFeatureItem.systemImageName), userInfo: nil)
+        }
         let icon: UIApplicationShortcutIcon
         switch self.type {
             case .search:
@@ -35,6 +42,8 @@ extension ApplicationShortcutItem {
                 icon = UIApplicationShortcutIcon(templateImageName: "Shortcuts/Account")
             case .appIcon:
                 icon = UIApplicationShortcutIcon(templateImageName: "Shortcuts/AppIcon")
+            case .rgFeature: // RAY: answered above
+                icon = UIApplicationShortcutIcon(type: .favorite)
         }
         return UIApplicationShortcutItem(type: self.type.rawValue, localizedTitle: self.title, localizedSubtitle: self.subtitle, icon: icon, userInfo: nil)
     }

@@ -1,0 +1,14 @@
+{
+  "core.import.invalidFormat": "هذا ليس ملف إعدادات RayGram، أو أن الملف تالف.",
+  "core.import.unsupportedVersion": "أُنشئ هذا الملف بإصدار أحدث من RayGram (التنسيق {version}). حدِّث التطبيق لاستيراده.",
+  "core.language.followTelegram": "كما في Telegram",
+  "core.languageNativeName": "العربية",
+  "core.loginDiagnostics.confirm": "متابعة إلى المشاركة",
+  "core.loginDiagnostics.disclosure": "يتضمن التقرير أوقات الأحداث ومراحل تسجيل الدخول، وإصدار التطبيق ورقم بنائه، ومركز البيانات، ومحرك الشبكة، وفئة أخطاء الخادم المعروفة (RPC).\n\nلا يتضمن أرقام الهواتف أو رموز التحقق أو كلمات المرور أو رموز الوصول أو المعرّفات أو الطلبات أو السجلات الخام. لا يتم رفع أي شيء تلقائيًا، وأنت تختار أين تشارك الملف.",
+  "core.loginDiagnostics.exportFailed": "تعذّر إعداد ملف تشخيص تسجيل الدخول.",
+  "core.loginDiagnostics.noEvents": "لم تُسجَّل أي أحداث تشخيصية لتسجيل الدخول بعد.",
+  "core.loginDiagnostics.share": "مشاركة تشخيص تسجيل الدخول",
+  "core.loginDiagnostics.shareFailed": "تعذّرت مشاركة ملف تشخيص تسجيل الدخول.",
+  "core.requiresRestart": "يلزم إعادة التشغيل",
+  "core.requiresRestartFooter": "سيُطبَّق التغيير بعد إعادة تشغيل RayGram."
+}

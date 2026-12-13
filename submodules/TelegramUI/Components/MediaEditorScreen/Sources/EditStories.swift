@@ -186,7 +186,7 @@ public extension MediaEditorScreenImpl {
                             defer {
                                 EngineTempBox.shared.dispose(tempFile)
                             }
-                            if let imageData = compressImageToJPEG(image, quality: 0.7, tempFilePath: tempFile.path) {
+                            if let imageData = compressImageToJPEG(image, quality: RGOutgoingImageHooks.jpegQuality(0.70, hd: false), tempFilePath: tempFile.path) { // MARK: Swiftgram + RAY
                                 update((context.engine.messages.editStory(peerId: peer.id, id: storyItem.id, media: .image(dimensions: dimensions, data: imageData, stickers: result.stickers), mediaAreas: result.mediaAreas, text: updatedText, entities: updatedEntities, privacy: nil)
                                 |> deliverOnMainQueue).startStrict(next: { result in
                                     switch result {
@@ -225,7 +225,7 @@ public extension MediaEditorScreenImpl {
                                 defer {
                                     EngineTempBox.shared.dispose(tempFile)
                                 }
-                                let firstFrameImageData = firstFrameImage.flatMap { compressImageToJPEG($0, quality: 0.6, tempFilePath: tempFile.path) }
+                                let firstFrameImageData = firstFrameImage.flatMap { compressImageToJPEG($0, quality: RGOutgoingImageHooks.jpegQuality(0.70, hd: false), tempFilePath: tempFile.path) }
                                 let firstFrameFile = firstFrameImageData.flatMap { data -> EngineTempBoxFile? in
                                     let file = EngineTempBox.shared.tempFile(fileName: "image.jpg")
                                     if let _ = try? data.write(to: URL(fileURLWithPath: file.path)) {

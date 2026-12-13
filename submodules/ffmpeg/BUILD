@@ -113,6 +113,7 @@ ffmpeg_header_paths = [
     "libswresample/swresample.h",
 ]
 
+# The genrule's archives. `ffmpeg_lib` below lists them again in link order: add a new one there too.
 ffmpeg_libs = [
     "libavutil.a",
     "libavcodec.a",
@@ -267,12 +268,12 @@ genrule(
 
         FFMPEG_VERSION="8.1.2"
 
-        if [ "$(TARGET_CPU)" == "ios_arm64" ] || [[ "$$ABS_RULEDIR" == *"ios_arm64"* ]] || [[ "$$ABS_RULEDIR" == *"ios-arm64"* ]]; then
+        if [ "$(TARGET_CPU)" == "ios_arm64" ]; then
             BUILD_ARCH="arm64"
-        elif [ "$(TARGET_CPU)" == "ios_sim_arm64" ] || [[ "$$ABS_RULEDIR" == *"ios_sim_arm64"* ]] || [[ "$$ABS_RULEDIR" == *"ios-sim_arm64"* ]]; then
+        elif [ "$(TARGET_CPU)" == "ios_sim_arm64" ]; then
             BUILD_ARCH="sim_arm64"
             VARIANT="debug"
-        elif [ "$(TARGET_CPU)" == "darwin_arm64" ] || [ "$$(uname -s)" == "Darwin" ]; then
+        elif [ "$(TARGET_CPU)" == "darwin_arm64" ]; then
             BUILD_ARCH="macos_arm64"
             VARIANT="debug"
         elif [ "$(TARGET_CPU)" == "k8" ] || [ "$(TARGET_CPU)" == "x86_64" ]; then
@@ -303,7 +304,13 @@ genrule(
 
 cc_library(
     name = "ffmpeg_lib",
-    srcs = ffmpeg_libs,
+    # Each archive before the ones it calls: GNU ld (Linux) reads archives once, in order, so libavutil last.
+    srcs = [
+        "libavformat.a",
+        "libavcodec.a",
+        "libswresample.a",
+        "libavutil.a",
+    ],
     visibility = [
         "//visibility:public",
     ]

@@ -2,7 +2,7 @@ import Foundation
 import Postbox
 import MtProtoKit
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 import FlatBuffers
 import FlatSerialization
 
@@ -567,6 +567,7 @@ private final class StarsContextImpl {
     
     private let disposable = MetaDisposable()
     private var updateDisposable: Disposable?
+    private var rgInvalidationDisposable: Disposable? // RAY: re-publish on RGStarsHooks.invalidate()
     
     init(account: Account, ton: Bool) {
         assert(Queue.mainQueue().isCurrent())
@@ -588,12 +589,17 @@ private final class StarsContextImpl {
             self.updateState(StarsContext.State(flags: [], balance: balance, subscriptions: state.subscriptions, canLoadMoreSubscriptions: state.canLoadMoreSubscriptions, transactions: state.transactions, canLoadMoreTransactions: state.canLoadMoreTransactions, isLoading: false))
             self.load(force: true)
         })
+        // RAY: the shown balance follows a feature's change at once (RGStarsHooks.invalidate())
+        self.rgInvalidationDisposable = rgObserveStarsBalanceInvalidation(ton: ton, { [weak self] in
+            if let strongSelf = self, let state = strongSelf._state { strongSelf._statePromise.set(.single(rgDisplayedStarsState(state, ton: strongSelf.ton))) }
+        })
     }
     
     deinit {
         assert(Queue.mainQueue().isCurrent())
         self.disposable.dispose()
         self.updateDisposable?.dispose()
+        self.rgInvalidationDisposable?.dispose() // RAY: see rgInvalidationDisposable
     }
     
     private var previousLoadTimestamp: Double?
@@ -643,7 +649,7 @@ private final class StarsContextImpl {
     
     private func updateState(_ state: StarsContext.State) {
         self._state = state
-        self._statePromise.set(.single(state))
+        self._statePromise.set(.single(rgDisplayedStarsState(state, ton: self.ton))) // RAY: the balance as features show it (RGStarsHooks.displayedBalance); `_state` keeps the real one
     }
     
     var onUpdate: Signal<Void, NoError> {
@@ -1127,7 +1133,7 @@ public final class StarsContext {
     public var currentState: StarsContext.State? {
         var state: StarsContext.State?
         self.impl.syncWith { impl in
-            state = impl._state
+            state = impl._state.flatMap { rgDisplayedStarsState($0, ton: impl.ton) } // RAY: the balance as features show it (RGStarsHooks.displayedBalance)
         }
         return state
     }
@@ -1298,11 +1304,7 @@ private final class StarsTransactionsContextImpl {
     func loadMore(reload: Bool = false) {
         assert(Queue.mainQueue().isCurrent())
         
-        if reload {
-            self.nextOffset = ""
-        }
-        
-        guard !self._state.isLoading, let nextOffset = self.nextOffset else {
+        guard reload || !self._state.isLoading, let nextOffset = reload ? "" : self.nextOffset else {
             return
         }
         
@@ -1310,7 +1312,7 @@ private final class StarsTransactionsContextImpl {
         updatedState.isLoading = true
         self.updateState(updatedState)
                 
-        self.disposable.set((_internal_requestStarsState(account: self.account, peerId: self.peerId, ton: self.ton, mode: self.mode, subscriptionId: nil, offset: nextOffset, limit: self.nextOffset == "" ? 25 : 50)
+        self.disposable.set((_internal_requestStarsState(account: self.account, peerId: self.peerId, ton: self.ton, mode: self.mode, subscriptionId: nil, offset: nextOffset, limit: nextOffset.isEmpty ? 25 : 50)
         |> deliverOnMainQueue).start(next: { [weak self] status in
             guard let self else {
                 return

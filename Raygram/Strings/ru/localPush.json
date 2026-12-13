@@ -1,0 +1,16 @@
+{
+  "localPush.menu.title": "Фоновые уведомления",
+  "localPush.menu.subtitle": "Показывает уведомления, пока приложение свёрнуто (сидлоад, без APNs). Соединение держится тихим аудиопотоком — повышенный расход батареи.",
+  "localPush.media.photo": "Фотография",
+  "localPush.media.voice": "Голосовое сообщение",
+  "localPush.media.roundVideo": "Видеосообщение",
+  "localPush.media.sticker": "Стикер",
+  "localPush.media.video": "Видео",
+  "localPush.media.audio": "Аудиофайл",
+  "localPush.media.file": "Файл",
+  "localPush.media.location": "Геопозиция",
+  "localPush.media.contact": "Контакт",
+  "localPush.media.poll": "Опрос",
+  "localPush.menu.statusReady": "Готово",
+  "localPush.menu.statusNoPermission": "Уведомления выключены в настройках iOS"
+}

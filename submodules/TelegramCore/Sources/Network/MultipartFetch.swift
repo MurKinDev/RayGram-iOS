@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 import MtProtoKit
 import RangeSet
 
@@ -584,8 +584,9 @@ private final class MultipartFetchManager {
                 self.defaultPartSize = 16 * 1024
                 self.parallelParts = 4 * 4
             } else {
-                self.defaultPartSize = 512 * 1024
-                self.parallelParts = 8
+                // RAY: features may tune download parts for large files (RGNetworkHooks.downloadParameters)
+                self.defaultPartSize = rgDownloadPartSize(512 * 1024, fileSize: size)
+                self.parallelParts = rgDownloadPendingParts(8, fileSize: size)
             }
         } else {
             self.parallelParts = 1

@@ -10,6 +10,8 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        # RAY: RayGram (W2-3)
+        "//Raygram/RGHooks:RGHooks",
         "//submodules/AsyncDisplayKit",
         "//submodules/Display",
         "//submodules/TelegramCore",
@@ -28,6 +30,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Chat/ChatMessageItemCommon",
         "//submodules/TelegramUI/Components/Chat/MessageInlineBlockBackgroundView",
         "//submodules/TelegramUI/Components/EmojiTextAttachmentView",
+        "//submodules/ShimmerEffect",
     ],
     visibility = [
         "//visibility:public",

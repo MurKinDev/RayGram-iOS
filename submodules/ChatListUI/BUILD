@@ -2,18 +2,36 @@ load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 
+sgdeps = [
+    "//Raygram/RGSimpleSettings:RGSimpleSettings",
+    "//Raygram/RGAPIWebSettings:RGAPIWebSettings",
+    "//Raygram/RGAPIToken:RGAPIToken"
+]
+sgsrcs = [
+    "//Raygram/RGChatListSimpleSettingsSignal:RGChatListSimpleSettingsSignal",
+]
+
 swift_library(
     name = "ChatListUI",
     module_name = "ChatListUI",
     srcs = glob([
         "Sources/**/*.swift",
-    ]),
+    ]) + sgsrcs + [
+        # RAY: RayGram hook points (chat list points compile in via the filegroup)
+        "//Raygram/RGHooks:ChatListUIHookSources",
+    ],
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgdeps + [
+        # RAY: RayGram hook points (chat list points compile in via the filegroup)
+        "//Raygram/RGCore:RGCore",
+        "//Raygram/RGHooks:RGHooks",
+        # RAY: Swiftgram-parity settings (W5-SG)
+        "//Raygram/Features/Shared:RGFeaturesShared",
+        # RAY: checkmark colors of the rows (appearance snapshot)
+        "//Raygram/Features/Appearance:RGAppearanceSettings",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/Display:Display",
         "//submodules/Postbox:Postbox",
@@ -60,7 +78,6 @@ swift_library(
         "//submodules/InstantPageUI:InstantPageUI",
         "//submodules/ListSectionHeaderNode:ListSectionHeaderNode",
         "//submodules/ChatInterfaceState:ChatInterfaceState",
-        "//submodules/ShareController:ShareController",
         "//submodules/GridMessageSelectionNode:GridMessageSelectionNode",
         "//submodules/ChatListFilterSettingsHeaderItem:ChatListFilterSettingsHeaderItem",
         "//submodules/TelegramStringFormatting:TelegramStringFormatting",
@@ -84,11 +101,14 @@ swift_library(
         "//submodules/TelegramUI/Components/EntityKeyboard",
         "//submodules/TelegramUI/Components/ForumCreateTopicScreen:ForumCreateTopicScreen",
         "//submodules/TelegramUI/Components/ChatTitleView",
+        "//submodules/TelegramUI/Components/NavigationExpansionTransition",
         "//submodules/TelegramUI/Components/ChatTimerScreen",
         "//submodules/TelegramUI/Components/NotificationPeerExceptionController",
         "//submodules/AnimationUI:AnimationUI",
         "//submodules/PeerInfoUI",
         "//submodules/TelegramUI/Components/ChatListHeaderComponent",
+        "//submodules/TelegramUI/Components/NavigationBarComponent",
+        "//submodules/TelegramUI/Components/SideColumnLayout",
         "//submodules/TelegramUI/Components/ChatListTitleView",
         "//submodules/AvatarNode:AvatarNode",
         "//submodules/AvatarVideoNode:AvatarVideoNode",
@@ -148,6 +168,8 @@ swift_library(
     srcs = glob(["Tests/**/*.swift"]),
     deps = [
         ":ChatListUI",
+        "//submodules/AccountContext:AccountContext",
+        "//submodules/Display:Display",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/Postbox:Postbox",
         "//submodules/TelegramPresentationData:TelegramPresentationData",

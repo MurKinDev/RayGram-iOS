@@ -15,6 +15,7 @@ import StoryContainerScreen
 import MultilineTextComponent
 import HierarchyTrackingLayer
 import EmojiStatusComponent
+import TelegramStringFormatting
 
 private func calculateCircleIntersection(center: CGPoint, otherCenter: CGPoint, radius: CGFloat) -> (point1Angle: CGFloat, point2Angle: CGFloat)? {
     let distanceVector = CGPoint(x: otherCenter.x - center.x, y: otherCenter.y - center.y)
@@ -68,6 +69,9 @@ private func calculateMergingCircleShape(center: CGPoint, leftCenter: CGPoint?, 
         unseenCount = Int(CGFloat(unseenCount) / totalCountNorm)
     }
     
+    // RAY: square avatars — one rounded-square ring, no segments and no merging (RGAvatarHooks.shape)
+    if let ringPath = rgAvatarRingPath(center: center, radius: radius) { return (isSeen ? unseenCount == 0 : unseenCount != 0) ? ringPath : CGMutablePath() }
+
     let leftAngles = leftCenter.flatMap { calculateCircleIntersection(center: center, otherCenter: $0, radius: radius) }
     let rightAngles = rightCenter.flatMap { calculateCircleIntersection(center: center, otherCenter: $0, radius: radius) }
     
@@ -146,14 +150,44 @@ private final class StoryProgressLayer: HierarchyTrackingLayer {
         var lineWidth: CGFloat
         var radius: CGFloat
         var value: Value
+        var rgRingCorner: CGFloat? // RAY: square avatars — the corner of the rounded-square ring, nil = circle
+        var rgRingLength: CGFloat = 0.0 // RAY: see rgRingCorner
     }
     private var currentParams: Params?
-    
+
     private let uploadProgressLayer = SimpleShapeLayer()
-    
+
     private let indefiniteDashLayer = SimpleShapeLayer()
     private let indefiniteReplicatorLayer = CAReplicatorLayer()
-    
+
+    // RAY: square avatars — a rounded square can not be drawn by rotating copies of an arc: the
+    // loading dashes run along the whole ring (lineDashPhase) and nothing rotates. Upstream look otherwise.
+    private func rgApplyRingMode(_ params: Params) {
+        if let _ = params.rgRingCorner {
+            let segment = max(1.0, params.rgRingLength / 30.0)
+            self.indefiniteDashLayer.strokeStart = 0.0
+            self.indefiniteDashLayer.strokeEnd = 1.0
+            self.indefiniteDashLayer.lineDashPattern = [NSNumber(value: Double(segment * 0.5)), NSNumber(value: Double(segment * 0.5))]
+            self.indefiniteReplicatorLayer.instanceCount = 1
+            self.indefiniteReplicatorLayer.instanceTransform = CATransform3DIdentity
+            self.indefiniteReplicatorLayer.instanceDelay = 0.0
+            self.indefiniteReplicatorLayer.transform = CATransform3DIdentity
+            self.indefiniteReplicatorLayer.removeAnimation(forKey: "rotation")
+            self.indefiniteDashLayer.removeAnimation(forKey: "dash")
+            self.uploadProgressLayer.removeAnimation(forKey: "rotation")
+        } else {
+            self.indefiniteDashLayer.lineDashPattern = nil
+            self.indefiniteDashLayer.removeAnimation(forKey: "rgDashPhase")
+            self.indefiniteDashLayer.strokeStart = 0.0
+            self.indefiniteDashLayer.strokeEnd = 0.0333
+            let count = 1.0 / self.indefiniteDashLayer.strokeEnd
+            self.indefiniteReplicatorLayer.instanceCount = Int(count)
+            self.indefiniteReplicatorLayer.instanceTransform = CATransform3DMakeRotation(CGFloat((2.0 * Double.pi) / Double(count)), 0.0, 0.0, 1.0)
+            self.indefiniteReplicatorLayer.instanceDelay = 0.025
+            self.indefiniteReplicatorLayer.transform = CATransform3DMakeRotation(-.pi / 2.0, 0.0, 0.0, 1.0)
+        }
+    }
+
     override init() {
         super.init()
         
@@ -223,7 +257,7 @@ private final class StoryProgressLayer: HierarchyTrackingLayer {
                 }
             }
             transition.setShapeLayerStrokeEnd(layer: self.uploadProgressLayer, strokeEnd: CGFloat(progress))
-            if self.uploadProgressLayer.animation(forKey: "rotation") == nil {
+            if params.rgRingCorner == nil, self.uploadProgressLayer.animation(forKey: "rotation") == nil { // RAY: a rounded-square ring fills from the top, it does not rotate
                 let rotationAnimation = CABasicAnimation(keyPath: "transform.rotation.z")
                 rotationAnimation.duration = 2.0
                 rotationAnimation.fromValue = NSNumber(value: Float(0.0))
@@ -250,6 +284,19 @@ private final class StoryProgressLayer: HierarchyTrackingLayer {
                     self.indefiniteReplicatorLayer.opacity = 1.0
                     self.indefiniteReplicatorLayer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
                 }
+            }
+            // RAY: square avatars — the dashes run along the rounded square instead of rotating
+            if params.rgRingCorner != nil {
+                if self.indefiniteDashLayer.animation(forKey: "rgDashPhase") == nil {
+                    let phaseAnimation = CABasicAnimation(keyPath: "lineDashPhase")
+                    phaseAnimation.fromValue = NSNumber(value: 0.0)
+                    phaseAnimation.toValue = NSNumber(value: -Double(params.rgRingLength))
+                    phaseAnimation.duration = 4.0
+                    phaseAnimation.repeatCount = Float.infinity
+                    phaseAnimation.timingFunction = CAMediaTimingFunction(name: CAMediaTimingFunctionName.linear)
+                    self.indefiniteDashLayer.add(phaseAnimation, forKey: "rgDashPhase")
+                }
+                return
             }
             if self.indefiniteReplicatorLayer.animation(forKey: "rotation") == nil {
                 let rotationAnimation = CABasicAnimation(keyPath: "transform.rotation.z")
@@ -278,36 +325,40 @@ private final class StoryProgressLayer: HierarchyTrackingLayer {
     }
     
     func update(size: CGSize, lineWidth: CGFloat, radius: CGFloat, value: Value, transition: ComponentTransition) {
+        let rgRing = rgAvatarRingPathFromTop(center: CGPoint(x: size.width * 0.5, y: size.height * 0.5), radius: radius) // RAY: square avatars — the ring of the avatar's shape
         let params = Params(
             size: size,
             lineWidth: lineWidth,
             radius: radius,
-            value: value
+            value: value,
+            rgRingCorner: rgRing?.cornerRadius, // RAY: see rgRing
+            rgRingLength: rgRing?.length ?? 0.0 // RAY: see rgRing
         )
         if self.currentParams == params {
             return
         }
-        if self.currentParams?.radius != params.radius {
+        if self.currentParams?.radius != params.radius || self.currentParams?.rgRingCorner != params.rgRingCorner { // RAY: a shape change draws the ring again
             self.uploadProgressLayer.path = nil
             self.indefiniteDashLayer.path = nil
         }
         self.currentParams = params
-        
+        self.rgApplyRingMode(params) // RAY: see rgRing
+
         self.uploadProgressLayer.lineWidth = lineWidth
         self.indefiniteDashLayer.lineWidth = lineWidth
-        
+
         let bounds = CGRect(origin: .zero, size: size)
         if self.uploadProgressLayer.path == nil {
             let path = CGMutablePath()
             path.addEllipse(in: CGRect(origin: CGPoint(x: (size.width - radius * 2.0) * 0.5, y: (size.height - radius * 2.0) * 0.5), size: CGSize(width: radius * 2.0, height: radius * 2.0)))
-            self.uploadProgressLayer.path = path
+            self.uploadProgressLayer.path = rgRing?.path ?? path // RAY: square avatars
             self.uploadProgressLayer.frame = bounds
         }
-        
+
         if self.indefiniteDashLayer.path == nil {
             let path = CGMutablePath()
             path.addEllipse(in: CGRect(origin: CGPoint(x: (size.width - radius * 2.0) * 0.5, y: (size.height - radius * 2.0) * 0.5), size: CGSize(width: radius * 2.0, height: radius * 2.0)))
-            self.indefiniteDashLayer.path = path
+            self.indefiniteDashLayer.path = rgRing?.path ?? path // RAY: square avatars
             self.indefiniteReplicatorLayer.frame = bounds
             self.indefiniteDashLayer.frame = bounds
         }
@@ -317,6 +368,17 @@ private final class StoryProgressLayer: HierarchyTrackingLayer {
 }
 
 private var sharedAvatarBackgroundImage: UIImage?
+
+private final class AccessibilityItemButton: HighlightTrackingButton {
+    var customActionsProvider: (() -> [UIAccessibilityCustomAction]?)?
+    
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get {
+            return self.customActionsProvider?()
+        } set(value) {
+        }
+    }
+}
 
 public final class StoryPeerListItemComponent: Component {
     public final class TransitionView: UIView {
@@ -384,7 +446,7 @@ public final class StoryPeerListItemComponent: Component {
     public let rightNeighborDistance: CGPoint?
     public let composeContentOffset: CGFloat?
     public let action: (EnginePeer) -> Void
-    public let contextGesture: (ContextExtractedContentContainingNode, ContextGesture, EnginePeer) -> Void
+    public let contextGesture: (ContextExtractedContentContainingNode, ContextGesture?, EnginePeer) -> Void
     
     public init(
         context: AccountContext,
@@ -405,7 +467,7 @@ public final class StoryPeerListItemComponent: Component {
         rightNeighborDistance: CGPoint?,
         composeContentOffset: CGFloat?,
         action: @escaping (EnginePeer) -> Void,
-        contextGesture: @escaping (ContextExtractedContentContainingNode, ContextGesture, EnginePeer) -> Void
+        contextGesture: @escaping (ContextExtractedContentContainingNode, ContextGesture?, EnginePeer) -> Void
     ) {
         self.context = context
         self.theme = theme
@@ -490,7 +552,7 @@ public final class StoryPeerListItemComponent: Component {
         private let containerNode: ContextControllerSourceNode
         private let extractedBackgroundView: UIImageView
         
-        private let button: HighlightTrackingButton
+        private let button: AccessibilityItemButton
         private let titleContainer: UIView
         
         fileprivate var composeLayer: StoryComposeLayer?
@@ -522,7 +584,7 @@ public final class StoryPeerListItemComponent: Component {
             self.backgroundContainer = UIView()
             self.backgroundContainer.isUserInteractionEnabled = false
             
-            self.button = HighlightTrackingButton()
+            self.button = AccessibilityItemButton()
             
             self.titleContainer = UIView()
             self.titleContainer.isUserInteractionEnabled = false
@@ -531,6 +593,8 @@ public final class StoryPeerListItemComponent: Component {
             self.containerNode = ContextControllerSourceNode()
             self.extractedBackgroundView = UIImageView()
             self.extractedBackgroundView.alpha = 0.0
+            // The backdrop drawn under the avatar while its menu is open.
+            self.extractedBackgroundView.accessibilityElementsHidden = true
             
             self.avatarContent = PortalSourceView()
             self.avatarContent.isUserInteractionEnabled = false
@@ -632,6 +696,21 @@ public final class StoryPeerListItemComponent: Component {
                 component.contextGesture(self.extractedContainerNode, gesture, component.peer)
             }
             self.containerNode.additionalActivationProgressLayer = self.avatarBackgroundContainer.layer
+            
+            // VoiceOver: the long-press menu, opened without a gesture as other menus are from VoiceOver. Built when
+            // VoiceOver asks, and only where the chat list opens a menu (it opens none for service accounts).
+            self.button.customActionsProvider = { [weak self] in
+                guard let self, let component = self.component, !component.peer.isService, self.containerNode.isGestureEnabled else {
+                    return nil
+                }
+                return [UIAccessibilityCustomAction(name: component.strings.Common_More, actionHandler: { [weak self] _ in
+                    guard let self, let component = self.component else {
+                        return false
+                    }
+                    component.contextGesture(self.extractedContainerNode, nil, component.peer)
+                    return true
+                })]
+            }
             
             self.extractedContainerNode.willUpdateIsExtractedToContextPreview = { [weak self] isExtracted, transition in
                 guard let self, let component = self.component else {
@@ -934,7 +1013,10 @@ public final class StoryPeerListItemComponent: Component {
             }
             
             let avatarPath = CGMutablePath()
+            // RAY: square avatars — the mask follows the avatar's shape (RGAvatarHooks.shape)
+            if let clipPath = rgAvatarClipPath(in: CGRect(origin: CGPoint(), size: avatarSize).insetBy(dx: -1.0, dy: -1.0)) { avatarPath.addPath(clipPath) } else {
             avatarPath.addEllipse(in: CGRect(origin: CGPoint(), size: avatarSize).insetBy(dx: -1.0, dy: -1.0))
+            } // RAY: end
             if let avatarLiveBadgeView = self.avatarLiveBadgeView {
                 let avatarLiveBadgeFrame = avatarLiveBadgeView.frame
                 if avatarLiveBadgeFrame.height > 4.0 {
@@ -1129,6 +1211,29 @@ public final class StoryPeerListItemComponent: Component {
                 }
             }
             
+            // VoiceOver: one button per peer reading the name under the ring and what the ring shows (new stories,
+            // the upload's progress, or the add badge on your own avatar). Hidden while the strip is collapsed into
+            // the title, which then speaks for it.
+            self.button.isAccessibilityElement = true
+            self.button.accessibilityElementsHidden = component.expandedAlphaFraction < 0.5
+            self.button.accessibilityLabel = titleString
+            var accessibilityValue: String?
+            if let ringAnimation = component.ringAnimation, case let .progress(progress) = ringAnimation {
+                accessibilityValue = storyUploadProgressAccessibilityValue(Double(max(0.0, min(1.0, progress))), strings: component.strings)
+            } else if component.peer.id == component.context.account.peerId && !component.hasItems {
+                accessibilityValue = component.strings.StoryFeed_AddStory
+            } else if component.peer.id != component.context.account.peerId && (component.unseenCount != 0 || component.hasLiveItems) {
+                if component.hasUnseenCloseFriendsItems {
+                    accessibilityValue = component.strings.VoiceOver_Stories_Unseen + ", " + component.strings.Story_Privacy_CategoryCloseFriends
+                } else {
+                    accessibilityValue = component.strings.VoiceOver_Stories_Unseen
+                }
+            }
+            self.button.accessibilityValue = accessibilityValue
+            self.button.accessibilityTraits = .button
+            // The ring's backdrop image under the avatar.
+            self.backgroundContainer.accessibilityElementsHidden = true
+            
             let extractedBackgroundWidth = max(size.width + 8.0, titleSize.width + 10.0)
             transition.setFrame(view: self.button, frame: CGRect(origin: CGPoint(), size: size))
             transition.setFrame(view: self.extractedBackgroundView, frame: CGRect(origin: CGPoint(x: floor((size.width - extractedBackgroundWidth) * 0.5), y: -4.0), size: CGSize(width: extractedBackgroundWidth, height: size.height + 8.0)))
@@ -1175,4 +1280,24 @@ public final class StoryPeerListItemComponent: Component {
     public func update(view: View, availableSize: CGSize, state: EmptyComponentState, environment: Environment<Empty>, transition: ComponentTransition) -> CGSize {
         return view.update(component: self, availableSize: availableSize, state: state, environment: environment, transition: transition)
     }
+}
+
+/// The upload's progress as VoiceOver reads it, a whole percentage in the interface language's format ("42 %" in some).
+/// Main thread only (component updates).
+private var storyUploadProgressFormatter: (localeIdentifier: String, formatter: NumberFormatter)?
+
+private func storyUploadProgressAccessibilityValue(_ fraction: Double, strings: PresentationStrings) -> String {
+    let locale = localeWithStrings(strings)
+    let formatter: NumberFormatter
+    if let current = storyUploadProgressFormatter, current.localeIdentifier == locale.identifier {
+        formatter = current.formatter
+    } else {
+        formatter = NumberFormatter()
+        formatter.numberStyle = .percent
+        formatter.maximumFractionDigits = 0
+        formatter.roundingMode = .down
+        formatter.locale = locale
+        storyUploadProgressFormatter = (locale.identifier, formatter)
+    }
+    return formatter.string(from: NSNumber(value: fraction)) ?? "\(Int(fraction * 100.0))%"
 }

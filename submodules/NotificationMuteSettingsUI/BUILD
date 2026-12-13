@@ -14,6 +14,8 @@ swift_library(
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/TelegramPresentationData:TelegramPresentationData",
         "//submodules/TelegramStringFormatting:TelegramStringFormatting",
+        # RAY: Swiftgram-parity settings (W5-SG)
+        "//Raygram/Features/Shared:RGFeaturesShared",
     ],
     visibility = [
         "//visibility:public",

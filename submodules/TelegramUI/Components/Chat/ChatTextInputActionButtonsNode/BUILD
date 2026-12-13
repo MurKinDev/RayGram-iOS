@@ -5,7 +5,10 @@ swift_library(
     module_name = "ChatTextInputActionButtonsNode",
     srcs = glob([
         "Sources/**/*.swift",
-    ]),
+    ]) + [
+        # RAY: composer points of W2-5 (input bar geometry, formatting toolbar)
+        "//Raygram/Features/Interface:ChatTextInputActionButtonsNodePointSources",
+    ],
     copts = [
         "-warnings-as-errors",
     ],
@@ -27,6 +30,8 @@ swift_library(
         "//submodules/AnimatedCountLabelNode",
         "//submodules/TelegramUI/Components/GlassBackgroundComponent",
         "//submodules/TelegramUI/Components/StarsParticleEffect",
+        # RAY: hook points
+        "//Raygram/RGCore:RGCore",
     ],
     visibility = [
         "//visibility:public",

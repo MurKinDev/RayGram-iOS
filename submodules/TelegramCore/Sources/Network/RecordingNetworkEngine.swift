@@ -18,6 +18,10 @@ final class RecordingNetworkEngine: NetworkEngine {
         return self.inner.kind
     }
 
+    func networkIdentity() -> String? {
+        return self.inner.networkIdentity()
+    }
+
     func makeSession(datacenterId: Int, role: NetworkEngineSessionRole, usageCalculationInfo: MTNetworkUsageCalculationInfo?, delegate: NetworkEngineSessionDelegate?) -> NetworkEngineSession {
         let recordingDelegate = delegate.map { RecordingSessionDelegate(delegate: $0, telemetry: self.telemetry) }
         let session = self.inner.makeSession(datacenterId: datacenterId, role: role, usageCalculationInfo: usageCalculationInfo, delegate: recordingDelegate)
@@ -36,6 +40,10 @@ private final class RecordingSessionDelegate: NetworkEngineSessionDelegate {
 
     func networkSessionAuthorizationRequired() {
         self.delegate?.networkSessionAuthorizationRequired()
+    }
+
+    func networkSessionAuthorizationRequired(rpcCode: Int32, description: String?) {
+        self.delegate?.networkSessionAuthorizationRequired(rpcCode: rpcCode, description: description)
     }
 
     func networkSessionSoftAuthReset() {
@@ -57,9 +65,9 @@ private final class RecordingUpdateSink: NetworkEngineUpdateSink {
         self.telemetry = telemetry
     }
 
-    func networkSessionDidReset() {
+    func networkSessionDidReset(valid: NetworkSessionResetValidRequests) {
         self.telemetry.sessionReset()
-        self.sink.networkSessionDidReset()
+        self.sink.networkSessionDidReset(valid: valid)
     }
 
     func networkSessionDidReceive(message: Any) {
@@ -107,6 +115,10 @@ private final class RecordingNetworkEngineSession: NetworkEngineSession {
         self.session.setOnline(online)
     }
 
+    func awaitLaunchLead() {
+        self.session.awaitLaunchLead()
+    }
+
     func addUpdateSink(_ sink: NetworkEngineUpdateSink) {
         if self.role == .main {
             self.session.addUpdateSink(RecordingUpdateSink(sink: sink, telemetry: self.telemetry))
@@ -119,12 +131,16 @@ private final class RecordingNetworkEngineSession: NetworkEngineSession {
         self.session.stop()
     }
 
-    func movePendingRequests(to service: NetworkEngineRequestService, completion: @escaping () -> Void) {
-        self.session.movePendingRequests(to: service, completion: completion)
+    func movePendingRequests(to service: NetworkEngineRequestService, deadline: Double, completion: @escaping () -> Void) {
+        self.session.movePendingRequests(to: service, deadline: deadline, completion: completion)
     }
 
     func observeConnectionDrops(_ observer: @escaping (NetworkEngineConnectionDrop) -> Void) {
         self.session.observeConnectionDrops(observer)
+    }
+
+    func serverActivity(_ reply: @escaping (NetworkEngineServerActivity?) -> Void) {
+        self.session.serverActivity(reply)
     }
 }
 

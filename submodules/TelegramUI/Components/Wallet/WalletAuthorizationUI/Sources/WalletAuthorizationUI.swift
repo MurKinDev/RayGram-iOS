@@ -229,6 +229,8 @@ public func walletBackupEnableErrorMessage(_ error: WalletContext.WalletError, s
 
 public func walletAuthorizationErrorMessage(_ error: WalletContext.WalletError, strings: PresentationStrings) -> (title: String, text: String)? {
     switch error {
+    case let .storage(error) where error.isMissingKeychainEntitlement:
+        return walletReadOnlyActionMessage(strings: strings)
     case .recoveryPhraseOutdated:
         return (strings.Wallet_Import_PhraseChangedTitle, strings.Wallet_Import_PhraseChangedText)
     case .twoStepAuthMissing:

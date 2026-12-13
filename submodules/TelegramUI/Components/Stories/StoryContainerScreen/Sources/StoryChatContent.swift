@@ -56,7 +56,7 @@ public final class StoryContentContextImpl: StoryContentContext {
             let preferHighQualityStories: Signal<Bool, NoError> = combineLatest(
                 context.sharedContext.automaticMediaDownloadSettings
                 |> map { settings in
-                    return settings.highQualityStories
+                    return settings.highQualityStories || RGLocalPremiumSettings.highQualityStories
                 }
                 |> distinctUntilChanged,
                 context.engine.data.subscribe(
@@ -64,7 +64,7 @@ public final class StoryContentContextImpl: StoryContentContext {
                 )
             )
             |> map { setting, peer -> Bool in
-                let isPremium = peer?.isPremium ?? false
+                let isPremium = (peer?.isPremium ?? false) || RGLocalPremiumSettings.highQualityStories
                 return setting && isPremium
             }
             |> distinctUntilChanged
@@ -1182,7 +1182,7 @@ public final class SingleStoryContentContextImpl: StoryContentContext {
         let preferHighQualityStories: Signal<Bool, NoError> = combineLatest(
             context.sharedContext.automaticMediaDownloadSettings
             |> map { settings in
-                return settings.highQualityStories
+                return settings.highQualityStories || RGLocalPremiumSettings.highQualityStories
             }
             |> distinctUntilChanged,
             context.engine.data.subscribe(
@@ -1190,7 +1190,7 @@ public final class SingleStoryContentContextImpl: StoryContentContext {
             )
         )
         |> map { setting, peer -> Bool in
-            let isPremium = peer?.isPremium ?? false
+            let isPremium = (peer?.isPremium ?? false) || RGLocalPremiumSettings.highQualityStories
             return setting && isPremium
         }
         |> distinctUntilChanged
@@ -1509,7 +1509,7 @@ public final class PeerStoryListContentContextImpl: StoryContentContext {
         let preferHighQualityStories: Signal<Bool, NoError> = combineLatest(
             context.sharedContext.automaticMediaDownloadSettings
             |> map { settings in
-                return settings.highQualityStories
+                return settings.highQualityStories || RGLocalPremiumSettings.highQualityStories
             }
             |> distinctUntilChanged,
             context.engine.data.subscribe(
@@ -1517,7 +1517,7 @@ public final class PeerStoryListContentContextImpl: StoryContentContext {
             )
         )
         |> map { setting, peer -> Bool in
-            let isPremium = peer?.isPremium ?? false
+            let isPremium = (peer?.isPremium ?? false) || RGLocalPremiumSettings.highQualityStories
             return setting && isPremium
         }
         |> distinctUntilChanged
@@ -1844,7 +1844,7 @@ public func preloadStoryMedia(context: AccountContext, info: StoryPreloadInfo) -
     switch selectedMedia {
     case let .image(image):
         if let representation = largestImageRepresentation(image.representations) {
-            signals.append(fetchedMediaResource(mediaBox: context.account.postbox.mediaBox, userLocation: .peer(info.peer.id), userContentType: .story, reference: .media(media: .story(peer: info.peer, id: info.storyId, media: selectedMedia._asMedia()), resource: representation.resource), range: nil)
+            signals.append(context.engine.resources.fetch(reference: .media(media: .story(peer: info.peer, id: info.storyId, media: selectedMedia._asMedia()), resource: representation.resource), userLocation: .peer(info.peer.id), userContentType: .story, range: nil)
             |> ignoreValues
             |> `catch` { _ -> Signal<Never, NoError> in
                 return .complete()
@@ -1862,19 +1862,19 @@ public func preloadStoryMedia(context: AccountContext, info: StoryPreloadInfo) -
         }
         
         if let representation = file.previewRepresentations.first {
-            signals.append(fetchedMediaResource(mediaBox: context.account.postbox.mediaBox, userLocation: .peer(info.peer.id), userContentType: .story, reference: .media(media: .story(peer: info.peer, id: info.storyId, media: selectedMedia._asMedia()), resource: representation.resource), range: nil)
+            signals.append(context.engine.resources.fetch(reference: .media(media: .story(peer: info.peer, id: info.storyId, media: selectedMedia._asMedia()), resource: representation.resource), userLocation: .peer(info.peer.id), userContentType: .story, range: nil)
             |> ignoreValues
             |> `catch` { _ -> Signal<Never, NoError> in
                 return .complete()
             })
         }
         
-        signals.append(fetchedMediaResource(mediaBox: context.account.postbox.mediaBox, userLocation: .peer(info.peer.id), userContentType: .story, reference: .media(media: .story(peer: info.peer, id: info.storyId, media: selectedMedia._asMedia()), resource: file.resource), range: fetchRange)
+        signals.append(context.engine.resources.fetch(reference: .media(media: .story(peer: info.peer, id: info.storyId, media: selectedMedia._asMedia()), resource: file.resource), userLocation: .peer(info.peer.id), userContentType: .story, range: fetchRange)
         |> ignoreValues
         |> `catch` { _ -> Signal<Never, NoError> in
             return .complete()
         })
-        signals.append(context.account.postbox.mediaBox.cachedResourceRepresentation(file.resource, representation: CachedVideoFirstFrameRepresentation(), complete: true, fetch: true, attemptSynchronously: false)
+        signals.append(context.engine.resources.cachedRepresentation(resource: EngineMediaResource(file.resource), representation: CachedVideoFirstFrameRepresentation(), complete: true, fetch: true, attemptSynchronously: false)
         |> ignoreValues)
     default:
         break
@@ -2004,7 +2004,7 @@ public func waitUntilStoryMediaPreloaded(context: AccountContext, peerId: Engine
     let preferHighQualityStories: Signal<Bool, NoError> = combineLatest(
         context.sharedContext.automaticMediaDownloadSettings
         |> map { settings in
-            return settings.highQualityStories
+            return settings.highQualityStories || RGLocalPremiumSettings.highQualityStories
         }
         |> distinctUntilChanged,
         context.engine.data.subscribe(
@@ -2012,7 +2012,7 @@ public func waitUntilStoryMediaPreloaded(context: AccountContext, peerId: Engine
         )
     )
     |> map { setting, peer -> Bool in
-        let isPremium = peer?.isPremium ?? false
+        let isPremium = (peer?.isPremium ?? false) || RGLocalPremiumSettings.highQualityStories
         return setting && isPremium
     }
     |> distinctUntilChanged
@@ -2073,7 +2073,7 @@ public func waitUntilStoryMediaPreloaded(context: AccountContext, peerId: Engine
                     |> ignoreValues
                 )
                 
-                loadSignals.append(fetchedMediaResource(mediaBox: context.account.postbox.mediaBox, userLocation: .peer(peer.id), userContentType: .story, reference: .media(media: .story(peer: peer, id: storyItem.id, media: selectedMedia._asMedia()), resource: representation.resource), range: nil)
+                loadSignals.append(context.engine.resources.fetch(reference: .media(media: .story(peer: peer, id: storyItem.id, media: selectedMedia._asMedia()), resource: representation.resource), userLocation: .peer(peer.id), userContentType: .story, range: nil)
                 |> ignoreValues
                 |> `catch` { _ -> Signal<Never, NoError> in
                     return .complete()
@@ -2103,12 +2103,12 @@ public func waitUntilStoryMediaPreloaded(context: AccountContext, peerId: Engine
                 |> ignoreValues
             )
             
-            loadSignals.append(fetchedMediaResource(mediaBox: context.account.postbox.mediaBox, userLocation: .peer(peer.id), userContentType: .story, reference: .media(media: .story(peer: peer, id: storyItem.id, media: selectedMedia._asMedia()), resource: file.resource), range: fetchRange)
+            loadSignals.append(context.engine.resources.fetch(reference: .media(media: .story(peer: peer, id: storyItem.id, media: selectedMedia._asMedia()), resource: file.resource), userLocation: .peer(peer.id), userContentType: .story, range: fetchRange)
             |> ignoreValues
             |> `catch` { _ -> Signal<Never, NoError> in
                 return .complete()
             })
-            loadSignals.append(context.account.postbox.mediaBox.cachedResourceRepresentation(file.resource, representation: CachedVideoFirstFrameRepresentation(), complete: true, fetch: true, attemptSynchronously: false)
+            loadSignals.append(context.engine.resources.cachedRepresentation(resource: EngineMediaResource(file.resource), representation: CachedVideoFirstFrameRepresentation(), complete: true, fetch: true, attemptSynchronously: false)
             |> ignoreValues)
         default:
             break
@@ -2369,7 +2369,7 @@ public final class RepostStoriesContentContextImpl: StoryContentContext {
             let preferHighQualityStories: Signal<Bool, NoError> = combineLatest(
                 context.sharedContext.automaticMediaDownloadSettings
                 |> map { settings in
-                    return settings.highQualityStories
+                    return settings.highQualityStories || RGLocalPremiumSettings.highQualityStories
                 }
                 |> distinctUntilChanged,
                 context.engine.data.subscribe(
@@ -2377,7 +2377,7 @@ public final class RepostStoriesContentContextImpl: StoryContentContext {
                 )
             )
             |> map { setting, peer -> Bool in
-                let isPremium = peer?.isPremium ?? false
+                let isPremium = (peer?.isPremium ?? false) || RGLocalPremiumSettings.highQualityStories
                 return setting && isPremium
             }
             |> distinctUntilChanged

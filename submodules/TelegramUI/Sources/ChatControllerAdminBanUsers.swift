@@ -13,8 +13,10 @@ import ContextUI
 import TelegramStringFormatting
 import StorageUsageScreen
 import SettingsUI
-import DeleteChatPeerActionSheetItem
 import OverlayStatusController
+import ComponentFlow
+import AlertComponent
+import AlertCheckComponent
 
 fileprivate struct InitialBannedRights {
     var value: TelegramChatBannedRights?
@@ -565,8 +567,7 @@ extension ChatControllerImpl {
                 return
             }
             
-            let actionSheet = ActionSheetController(presentationData: self.presentationData)
-            var items: [ActionSheetItem] = []
+            var alertActions: [AlertScreen.Action] = []
             var personalPeerName: String?
             var isChannel = false
             if let user = self.presentationInterfaceState.renderedPeer?.peer as? TelegramUser {
@@ -588,8 +589,7 @@ extension ChatControllerImpl {
                         strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone)
                     }
                 })))
-                items.append(ActionSheetButtonItem(title: self.presentationData.strings.Conversation_ContextMenuCancelSending, color: .destructive, action: { [weak self, weak actionSheet] in
-                    actionSheet?.dismissAnimated()
+                alertActions.append(AlertScreen.Action(title: self.presentationData.strings.Conversation_ContextMenuCancelSending, type: .destructive, action: { [weak self] in
                     if let strongSelf = self {
                         strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
                         strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: .forEveryone)
@@ -597,17 +597,14 @@ extension ChatControllerImpl {
                 }))
             }
             
-            var unsendPersonalMessages = false
-            let allMessagesDeleted = !messages.isEmpty && messages.values.allSatisfy { message in
-                message?._asMessage().isDeleted ?? false
-            }
-            if options.contains(.unsendPersonal) && !allMessagesDeleted {
+            let unsendPersonalMessagesState = AlertCheckComponent.ExternalState()
+            var alertText: String?
+            var displayUnsendPersonalMessagesCheck = false
+            if options.contains(.unsendPersonal) {
                 canDisplayContextMenu = false
-                items.append(ActionSheetTextItem(title: self.presentationData.strings.Chat_UnsendMyMessagesAlertTitle(personalPeerName ?? "").string))
-                items.append(ActionSheetSwitchItem(title: self.presentationData.strings.Chat_UnsendMyMessages, isOn: false, action: { value in
-                    unsendPersonalMessages = value
-                }))
-            } else if options.contains(.deleteGlobally) && !allMessagesDeleted {
+                alertText = self.presentationData.strings.Chat_UnsendMyMessagesAlertTitle(personalPeerName ?? "").string
+                displayUnsendPersonalMessagesCheck = true
+            } else if options.contains(.deleteGlobally) {
                 let globalTitle: String
                 if isChannel {
                     globalTitle = self.presentationData.strings.Conversation_DeleteMessagesForEveryone
@@ -661,8 +658,7 @@ extension ChatControllerImpl {
                         }
                     }
                 })))
-                items.append(ActionSheetButtonItem(title: globalTitle, color: .destructive, action: { [weak self, weak actionSheet] in
-                    actionSheet?.dismissAnimated()
+                alertActions.append(AlertScreen.Action(title: globalTitle, type: .destructive, action: { [weak self] in
                     if let strongSelf = self {
                         strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
                         
@@ -670,7 +666,7 @@ extension ChatControllerImpl {
                     }
                 }))
             }
-            if options.contains(.deleteLocally) || allMessagesDeleted {
+            if options.contains(.deleteLocally) {
                 var localOptionText = self.presentationData.strings.Conversation_DeleteMessagesForMe
                 if self.chatLocation.peerId == self.context.account.peerId {
                     if case .scheduledMessages = self.presentationInterfaceState.subject {
@@ -683,7 +679,7 @@ extension ChatControllerImpl {
                 } else if case .scheduledMessages = self.presentationInterfaceState.subject {
                     localOptionText = messageIds.count > 1 ? self.presentationData.strings.ScheduledMessages_DeleteMany : self.presentationData.strings.ScheduledMessages_Delete
                 } else {
-                    if options.contains(.unsendPersonal) && !allMessagesDeleted {
+                    if options.contains(.unsendPersonal) {
                         localOptionText = self.presentationData.strings.Chat_DeleteMessagesConfirmation(Int32(messageIds.count))
                     } else if case .peer(self.context.account.peerId) = self.chatLocation {
                         if messageIds.count == 1 {
@@ -701,7 +697,7 @@ extension ChatControllerImpl {
                             guard let strongSelf = self else {
                                 return
                             }
-                            strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: unsendPersonalMessages ? .forEveryone : .forLocalPeer)
+                            strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: unsendPersonalMessagesState.value ? .forEveryone : .forLocalPeer)
                         }
                         
                         if "".isEmpty {
@@ -716,12 +712,11 @@ extension ChatControllerImpl {
                         }
                     }
                 })))
-                items.append(ActionSheetButtonItem(title: localOptionText, color: .destructive, action: { [weak self, weak actionSheet] in
-                    actionSheet?.dismissAnimated()
+                alertActions.append(AlertScreen.Action(title: localOptionText, type: .destructive, action: { [weak self] in
                     if let strongSelf = self {
                         strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
                         
-                        strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: unsendPersonalMessages ? .forEveryone : .forLocalPeer)
+                        strongSelf.beginDeleteMessagesWithUndo(messageIds: messageIds, type: unsendPersonalMessagesState.value ? .forEveryone : .forLocalPeer)
                     }
                 }))
             }
@@ -739,19 +734,45 @@ extension ChatControllerImpl {
                 self.presentInGlobalOverlay(contextController)
                 completion(.default)
             } else {
-                actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
-                    ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
-                        actionSheet?.dismissAnimated()
-                    })
-                ])])
+                alertActions.append(AlertScreen.Action(title: self.presentationData.strings.Common_Cancel, type: .generic))
+                
+                var alertContent: [AnyComponentWithIdentity<AlertComponentEnvironment>] = []
+                alertContent.append(AnyComponentWithIdentity(
+                    id: "title",
+                    component: AnyComponent(
+                        AlertTitleComponent(title: self.presentationData.strings.Chat_AdminActionSheet_DeleteTitle(Int32(messageIds.count)))
+                    )
+                ))
+                if let alertText {
+                    alertContent.append(AnyComponentWithIdentity(
+                        id: "text",
+                        component: AnyComponent(
+                            AlertTextComponent(content: .plain(alertText))
+                        )
+                    ))
+                }
+                if displayUnsendPersonalMessagesCheck {
+                    alertContent.append(AnyComponentWithIdentity(
+                        id: "unsendPersonalMessages",
+                        component: AnyComponent(
+                            AlertCheckComponent(title: self.presentationData.strings.Chat_UnsendMyMessages, initialValue: false, externalState: unsendPersonalMessagesState)
+                        )
+                    ))
+                }
+                let alertController = AlertScreen(
+                    configuration: AlertScreen.Configuration(actionAlignment: .vertical),
+                    content: alertContent,
+                    actions: alertActions,
+                    updatedPresentationData: (initial: self.presentationData, signal: .single(self.presentationData))
+                )
                 
                 if let contextController = contextController {
                     contextController.dismiss(completion: { [weak self] in
-                        self?.present(actionSheet, in: .window(.root))
+                        self?.present(alertController, in: .window(.root))
                     })
                 } else {
                     self.chatDisplayNode.dismissInput()
-                    self.present(actionSheet, in: .window(.root))
+                    self.present(alertController, in: .window(.root))
                     completion(.default)
                 }
             }
@@ -764,30 +785,24 @@ extension ChatControllerImpl {
         }
         self.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState({ $0.withoutSelectionState() }) })
         
-        let actionSheet = ActionSheetController(presentationData: self.presentationData)
-        var items: [ActionSheetItem] = []
-        
-        items.append(DeleteChatPeerActionSheetItem(context: self.context, peer: EnginePeer(peer), chatPeer: EnginePeer(peer), action: .clearCacheSuggestion, strings: self.presentationData.strings, nameDisplayOrder: self.presentationData.nameDisplayOrder))
-        
         var presented = false
-        items.append(ActionSheetButtonItem(title: self.presentationData.strings.ClearCache_FreeSpace, color: .accent, action: { [weak self, weak actionSheet] in
-           actionSheet?.dismissAnimated()
-            if let strongSelf = self, !presented {
+        let alertScreen = clearCacheSuggestionAlertScreen(
+            context: self.context,
+            updatedPresentationData: self.updatedPresentationData,
+            peer: EnginePeer(peer),
+            openStorage: { [weak self] in
+                guard let self, !presented else {
+                    return
+                }
                 presented = true
-                let context = strongSelf.context
-                strongSelf.push(StorageUsageScreen(context: context, makeStorageUsageExceptionsScreen: { category in
+                let context = self.context
+                self.push(StorageUsageScreen(context: context, makeStorageUsageExceptionsScreen: { category in
                     return storageUsageExceptionsScreen(context: context, category: category)
                 }))
-           }
-        }))
-    
-        actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
-            ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
-                actionSheet?.dismissAnimated()
-            })
-        ])])
+            }
+        )
         self.chatDisplayNode.dismissInput()
-        self.presentInGlobalOverlay(actionSheet)
+        self.presentInGlobalOverlay(alertScreen)
     }
     
     func openDeleteMonoforumPeer(peerId: EnginePeer.Id) {

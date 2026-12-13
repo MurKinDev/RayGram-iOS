@@ -10,8 +10,10 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        # RAY: RayGram hook points
+        "//Raygram/RGCore:RGCore",
+        "//Raygram/RGHooks:RGHooks",
         "//submodules/AsyncDisplayKit",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/Display",
         "//submodules/TelegramCore",
         "//submodules/AccountContext",
@@ -26,6 +28,8 @@ swift_library(
         "//submodules/TelegramUI/Components/Chat/ChatMessageItem",
         "//submodules/TelegramUI/Components/Chat/ChatMessageTransitionNode",
         "//submodules/TelegramAnimatedStickerNode",
+        "//Raygram/RGSimpleSettings:RGSimpleSettings",
+        "//submodules/UrlEscaping",
     ],
     visibility = [
         "//visibility:public",

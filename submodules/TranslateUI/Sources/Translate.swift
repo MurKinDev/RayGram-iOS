@@ -1,3 +1,5 @@
+import RGSimpleSettings // MARK: Swiftgram
+import RGLogging // MARK: Swiftgram
 import Foundation
 import UIKit
 import Display
@@ -8,6 +10,7 @@ import TelegramCore
 import SwiftUI
 import Translation
 import Combine
+import RGFeaturesShared // RAY: RayGram translation settings (W2-3)
 
 // Incuding at least one Objective-C class in a swift file ensures that it doesn't get stripped by the linker
 private final class LinkHelperClass: NSObject {
@@ -148,6 +151,7 @@ public func effectiveIgnoredTranslationLanguages(context: AccountContext, ignore
     if baseLang.hasSuffix(rawSuffix) {
         baseLang = String(baseLang.dropLast(rawSuffix.count))
     }
+    baseLang = normalizeTranslationLanguage(baseLang) // MARK: Swiftgram
     
     var dontTranslateLanguages = Set<String>()
     if let ignoredLanguages = ignoredLanguages {
@@ -161,23 +165,14 @@ public func effectiveIgnoredTranslationLanguages(context: AccountContext, ignore
     return dontTranslateLanguages
 }
 
-public func normalizeTranslationLanguage(_ code: String) -> String {
-    var code = code
-    if code.contains("-") {
-        code = code.components(separatedBy: "-").first ?? code
-    }
-    if code == "nb" {
-        code = "no"
-    }
-    return code
-}
-
 public func canTranslateChats(context: AccountContext) -> Bool {
+    // RAY: chats translate without Premium and whatever the server's config says, as in Swiftgram (RGMessagesPolicy)
+    if RGMessagesPolicy.translatesChatsWithoutPremium { return true }
     let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
     var chatTranslationAvailable = true
     switch translationConfiguration.auto {
     case .system:
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macCatalyst 26.0, *) {   // TranslationSession's availability
         } else {
             chatTranslationAvailable = false
         }
@@ -186,7 +181,7 @@ public func canTranslateChats(context: AccountContext) -> Bool {
     default:
         break
     }
-    return chatTranslationAvailable
+    return chatTranslationAvailable || true // MARK: Swiftgram
 }
 
 public func canTranslateText(context: AccountContext, text: String, showTranslate: Bool, showTranslateIfTopical: Bool = false, ignoredLanguages: [String]?) -> (canTranslate: Bool, language: String?) {
@@ -200,13 +195,18 @@ public func canTranslateText(context: AccountContext, text: String, showTranslat
     case .enabled, .alternative:
         translateButtonAvailable = true
     case .system:
+        #if !targetEnvironment(macCatalyst)   // the system Translate sheet (translationPresentation) is unavailable in Mac Catalyst
         if #available(iOS 18.0, *) {
             translateButtonAvailable = true
         }
+        #endif
     default:
         break
     }
-    
+    translateButtonAvailable = true // MARK: Swiftgram
+
+    // RAY: the Translate button whatever the server's config says, as in Swiftgram (RGMessagesPolicy)
+    if RGMessagesPolicy.translatesChatsWithoutPremium { translateButtonAvailable = true }
     let showTranslate = showTranslate && translateButtonAvailable
         
     if #available(iOS 12.0, *) {
@@ -216,25 +216,109 @@ public func canTranslateText(context: AccountContext, text: String, showTranslat
                 
         let dontTranslateLanguages = effectiveIgnoredTranslationLanguages(context: context, ignoredLanguages: ignoredLanguages)
         
-        let text = String(text.prefix(64))
-        languageRecognizer.processString(text)
-        let hypotheses = languageRecognizer.languageHypotheses(withMaximum: 3)
-        languageRecognizer.reset()
-        
-        var supportedTranslationLanguages = supportedTranslationLanguages
-        if !showTranslate && showTranslateIfTopical {
-            supportedTranslationLanguages = ["uk", "ru"]
-        }
-                
-        let filteredLanguages = hypotheses.filter { supportedTranslationLanguages.contains(normalizeTranslationLanguage($0.key.rawValue)) }.sorted(by: { $0.value > $1.value })
-        if let language = filteredLanguages.first {
-            let languageCode = normalizeTranslationLanguage(language.key.rawValue)
-            return (!dontTranslateLanguages.contains(languageCode), languageCode)
-        } else {
-            return (false, nil)
-        }
+        return translationAvailability(text: text, showTranslate: showTranslate, showTranslateIfTopical: showTranslateIfTopical, translateButtonAvailable: translateButtonAvailable, dontTranslateLanguages: dontTranslateLanguages)
     } else {
         return (false, nil)
+    }
+}
+
+/// `canTranslateText` once the account's configuration and settings are resolved: whether to offer Translate for
+/// `text`, and the language detected in it.
+func translationAvailability(text: String, showTranslate: Bool, showTranslateIfTopical: Bool, translateButtonAvailable: Bool, dontTranslateLanguages: Set<String>) -> (canTranslate: Bool, language: String?) {
+    guard showTranslate || showTranslateIfTopical, text.count > 0 else {
+        return (false, nil)
+    }
+    let showTranslate = showTranslate && translateButtonAvailable
+    
+    let text = String(text.prefix(64))
+    languageRecognizer.processString(text)
+    let hypotheses = languageRecognizer.languageHypotheses(withMaximum: 3)
+    languageRecognizer.reset()
+    
+    var supportedTranslationLanguages = supportedTranslationLanguages
+    if !showTranslate && showTranslateIfTopical {
+        supportedTranslationLanguages = ["uk", "ru"]
+    }
+            
+    let filteredLanguages = hypotheses.filter { supportedTranslationLanguages.contains(normalizeTranslationLanguage($0.key.rawValue)) }.sorted(by: { $0.value > $1.value })
+    if let language = filteredLanguages.first {
+        let languageCode = normalizeTranslationLanguage(language.key.rawValue)
+        return (!dontTranslateLanguages.contains(languageCode), languageCode)
+    } else {
+        return (false, nil)
+    }
+}
+
+/// The page a message's Translate translates: a rich message's (sent with `text: ""`) as sent, its full page once
+/// fetched (a long one arrives as its opening part until Show more), or nil for a message translated as its text.
+public func richMessageTranslationPage(messageText: String, richText: RichTextMessageAttribute?) -> InstantPage? {
+    guard messageText.isEmpty, let richText else {
+        return nil
+    }
+    return richText.fullInstantPage ?? richText.instantPage
+}
+
+/// The readable text of a rich message's page, one block per line in reading order: what `canTranslateText` and the
+/// translation sheet detect a rich message's language from. `InstantPage.plainText` (the text fallback of a draft
+/// carried as a page) keeps only paragraphs, code and quotes, so a page of headings and lists would read as empty.
+public func instantPageTranslationText(_ instantPage: InstantPage) -> String {
+    var pieces: [String] = []
+    collectInstantPageTranslationText(instantPage.blocks, into: &pieces)
+    return pieces.joined(separator: "\n")
+}
+
+private func collectInstantPageTranslationText(_ blocks: [InstantPageBlock], into pieces: inout [String]) {
+    func append(_ text: RichText?) {
+        if let text = text?.plainText, !text.isEmpty {
+            pieces.append(text)
+        }
+    }
+    
+    for block in blocks {
+        switch block {
+        case let .title(text), let .subtitle(text), let .header(text), let .subheader(text), let .paragraph(text), let .footer(text), let .kicker(text), let .thinking(text):
+            append(text)
+        case let .heading(text, _):
+            append(text)
+        case let .preformatted(text, _):
+            append(text)
+        case let .list(items, _):
+            for item in items {
+                switch item {
+                case let .text(text, _, _):
+                    append(text)
+                case let .blocks(blocks, _, _):
+                    collectInstantPageTranslationText(blocks, into: &pieces)
+                case .unknown:
+                    break
+                }
+            }
+        case let .blockQuote(blocks, caption, _):
+            collectInstantPageTranslationText(blocks, into: &pieces)
+            append(caption)
+        case let .pullQuote(text, caption):
+            append(text)
+            append(caption)
+        case let .details(title, blocks, _):
+            append(title)
+            collectInstantPageTranslationText(blocks, into: &pieces)
+        case let .table(title, rows, _, _, _):
+            append(title)
+            for row in rows {
+                for cell in row.cells {
+                    append(cell.text)
+                }
+            }
+        case let .image(_, caption, _, _, _), let .video(_, caption, _, _, _), let .audio(_, caption), let .document(_, caption), let .webEmbed(_, _, _, caption, _, _, _), let .map(_, _, _, _, caption):
+            append(caption.text)
+        case let .postEmbed(_, _, _, _, _, blocks, caption), let .collage(blocks, caption), let .slideshow(blocks, caption):
+            collectInstantPageTranslationText(blocks, into: &pieces)
+            append(caption.text)
+        case let .cover(block):
+            collectInstantPageTranslationText([block], into: &pieces)
+        case .unsupported, .authorDate, .formula, .divider, .anchor, .buttonRow, .channelBanner, .relatedArticles:
+            break
+        }
     }
 }
 
@@ -255,7 +339,7 @@ class ExternalTranslationTrigger: ObservableObject {
     @Published var shouldInvalidate: Int = 0
 }
 
-@available(iOS 18.0, *)
+@available(iOS 18.0, macCatalyst 26.0, *)
 private struct TranslationViewImpl: View {
     @State private var configuration: TranslationSession.Configuration?
     @ObservedObject var externalCondition: ExternalTranslationTrigger
@@ -278,14 +362,16 @@ private struct TranslationViewImpl: View {
             }
             
             if let firstTaskLanguagePair {
-                if let configuration = self.configuration, configuration.source?.languageCode?.identifier == firstTaskLanguagePair.0, configuration.target?.languageCode?.identifier == firstTaskLanguagePair.1 {
+                // MARK: Swiftgram
+                if let configuration = self.configuration, (configuration.source?.languageCode?.identifier ?? "") == firstTaskLanguagePair.0, configuration.target?.languageCode?.identifier == firstTaskLanguagePair.1 {
                     self.configuration?.invalidate()
                 } else {
                     self.configuration = .init(
-                        source: Locale.Language(identifier: firstTaskLanguagePair.0),
+                        source: firstTaskLanguagePair.0.isEmpty ? nil : Locale.Language(identifier: firstTaskLanguagePair.0),
                         target: Locale.Language(identifier: firstTaskLanguagePair.1)
                     )
                 }
+                //
             }
         }
         .translationTask(self.configuration, action: { session in
@@ -322,7 +408,11 @@ private struct TranslationViewImpl: View {
                 
                 task.completion(resultMap)
             } catch let e {
-                print("Translation error: \(e)")
+                // MARK: Swiftgram
+                if SGSimpleSettings.shared.translatorLogsEnabled {
+                    SGLogger.shared.log("Translate", "[\(SGSimpleSettings.TranslationBackend.system.rawValue)] error translating \(task.texts.values.reduce(0) { $0 + $1.count }) chars\(task.fromLang.isEmpty ? "" : " from '\(task.fromLang)'") to '\(task.toLang)', error: \(e)")
+                }
+                //
                 task.completion(nil)
             }
             
@@ -335,20 +425,22 @@ private struct TranslationViewImpl: View {
             }
             
             if let firstTaskLanguagePair {
-                if let configuration = self.configuration, configuration.source?.languageCode?.identifier == firstTaskLanguagePair.0, configuration.target?.languageCode?.identifier == firstTaskLanguagePair.1 {
+                // MARK: Swiftgram
+                if let configuration = self.configuration, (configuration.source?.languageCode?.identifier ?? "") == firstTaskLanguagePair.0, configuration.target?.languageCode?.identifier == firstTaskLanguagePair.1 {
                     self.configuration?.invalidate()
                 } else {
                     self.configuration = .init(
-                        source: Locale.Language(identifier: firstTaskLanguagePair.0),
+                        source: firstTaskLanguagePair.0.isEmpty ? nil : Locale.Language(identifier: firstTaskLanguagePair.0),
                         target: Locale.Language(identifier: firstTaskLanguagePair.1)
                     )
                 }
+                //
             }
         })
     }
 }
 
-@available(iOS 18.0, *)
+@available(iOS 18.0, macCatalyst 26.0, *)
 public final class ExperimentalInternalTranslationServiceImpl: ExperimentalInternalTranslationService {
     fileprivate final class TranslationTask {
         let id: Int

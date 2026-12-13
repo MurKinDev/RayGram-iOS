@@ -18,6 +18,7 @@ import UrlWhitelist
 import OpenInExternalAppUI
 import SafariServices
 import TelegramPresentationData
+import RGExtrasHooks // RAY: Swiftgram-parity points (W5-SG)
 
 private struct ChatLinkOpenMode {
     let shouldOpenInApp: Bool
@@ -30,7 +31,7 @@ private enum ChatLinkReverseOpenTarget {
     func title(strings: PresentationStrings) -> String {
         switch self {
         case .inApp:
-            return strings.WebBrowser_Exception_OpenInApp
+            return strings.WebBrowser_Exception_OpenInApp.replacingOccurrences(of: "Telegram", with: "Swiftgram") /* MARK: Swiftgram */
         case .externalBrowser:
             return strings.WebBrowser_Exception_OpenInBrowser
         }
@@ -109,6 +110,9 @@ private func chatLinkContextMenuOpenMode(context: AccountContext, url: String) -
     }
 }
 
+// MARK: Swiftgram
+import ShareController
+
 extension ChatControllerImpl {
     private func presentOpenLinkConfirmation(_ url: String, target: ChatLinkReverseOpenTarget) {
         var exceptionAdded = false
@@ -165,7 +169,7 @@ extension ChatControllerImpl {
 
                             let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.webBrowserSettings]?.get(WebBrowserSettings.self) ?? WebBrowserSettings.defaultSettings
                             var defaultWebBrowser = settings.defaultWebBrowser
-                            if defaultWebBrowser == nil || defaultWebBrowser == "inApp" || defaultWebBrowser == "inAppSafari" {
+                            if defaultWebBrowser == nil || defaultWebBrowser == "inApp" /* MARK: Swiftgram */ || defaultWebBrowser == "inAppSafari" {
                                 defaultWebBrowser = "safari"
                             }
 
@@ -235,9 +239,84 @@ extension ChatControllerImpl {
                 }
             }
 
+            // Anchor the menu on the long-pressed message, or at the press location; a caller that passes neither
+            // (e.g. the bot info item) still gets the action sheet.
+            let anchorSource: ContextContentSource?
+            if let messageNode = params.messageNode {
+                anchorSource = .reference(ChatControllerContextReferenceContentSource(controller: self, sourceView: messageNode.view, insets: .zero))
+            } else if let gesture = params.gesture, let view = gesture.view {
+                anchorSource = .location(ChatMessageContextLocationContentSource(controller: self, location: view.convert(gesture.location(in: view), to: nil)))
+            } else {
+                anchorSource = nil
+            }
+
             let _ = (chatLinkContextMenuOpenMode(context: self.context, url: url)
             |> deliverOnMainQueue).startStandalone(next: { [weak self] openMode in
                 guard let self else {
+                    return
+                }
+
+                if let anchorSource {
+                    var items: [ContextMenuItem] = []
+                    if hasOpenAction {
+                        items.append(.action(ContextMenuActionItem(text: openText, icon: { theme in return generateTintedImage(image: isPhoneNumber ? UIImage(bundleImageName: "Chat/Context Menu/PhoneCall") : (openMode?.shouldOpenInApp == false ? UIImage(bundleImageName: "Chat/Context Menu/Globe") : UIImage(bundleImageName: "Chat/Context Menu/Browser")), color: theme.contextMenu.primaryColor) }, action: { [weak self] _, f in
+                            f(.default)
+                            self?.openUrl(url, concealed: false)
+                        })))
+
+                        if let openMode {
+                            let reverseText = openMode.shouldOpenInApp ? self.presentationData.strings.Chat_ContextMenu_OpenInBrowser : self.presentationData.strings.Chat_ContextMenu_OpenInApp
+                            items.append(.action(ContextMenuActionItem(text: reverseText, icon: { theme in return generateTintedImage(image: openMode.shouldOpenInApp ? UIImage(bundleImageName: "Chat/Context Menu/Globe") : UIImage(bundleImageName: "Chat/Context Menu/Browser"), color: theme.contextMenu.primaryColor) }, action: { [weak self] _, f in
+                                f(.default)
+                                guard let self else {
+                                    return
+                                }
+                                if openMode.shouldOpenInApp {
+                                    self.presentOpenLinkConfirmation(url, target: .externalBrowser)
+                                } else {
+                                    self.presentOpenLinkConfirmation(url, target: .inApp)
+                                }
+                            })))
+                        }
+                    }
+                    if let phoneNumber = phoneNumber {
+                        items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Conversation_AddContact, icon: { theme in return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddUser"), color: theme.contextMenu.primaryColor) }, action: { [weak self] _, f in
+                            f(.default)
+                            if let strongSelf = self {
+                                strongSelf.controllerInteraction?.addContact(phoneNumber)
+                            }
+                        })))
+                    }
+                    items.append(.action(ContextMenuActionItem(text: canAddToReadingList ? self.presentationData.strings.ShareMenu_CopyShareLink : self.presentationData.strings.Conversation_ContextMenuCopy, icon: { theme in return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor) }, action: { [weak self] _, f in
+                        f(.default)
+                        guard let self else {
+                            return
+                        }
+                        UIPasteboard.general.string = cleanUrl
+
+                        let content: UndoOverlayContent
+                        if isPhoneNumber {
+                            content = .copy(text: self.presentationData.strings.Conversation_PhoneCopied)
+                        } else if isEmail {
+                            content = .copy(text: self.presentationData.strings.Conversation_EmailCopied)
+                        } else if canAddToReadingList {
+                            content = .linkCopied(title: nil, text: self.presentationData.strings.Conversation_LinkCopied)
+                        } else {
+                            content = .copy(text: self.presentationData.strings.Conversation_TextCopied)
+                        }
+                        self.present(UndoOverlayController(presentationData: self.presentationData, content: content, elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+                    })))
+                    if canAddToReadingList {
+                        items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Conversation_AddToReadingList, icon: { theme in return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/ReadingList"), color: theme.contextMenu.primaryColor) }, action: { _, f in
+                            f(.default)
+                            if let link = URL(string: url) {
+                                let _ = try? SSReadingList.default()?.addItem(with: link, title: nil, previewText: nil)
+                            }
+                        })))
+                    }
+                    self.chatDisplayNode.dismissInput()
+                    let controller = makeContextController(presentationData: self.presentationData, source: anchorSource, items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: nil, disableScreenshots: false)
+                    self.window?.presentInGlobalOverlay(controller)
                     return
                 }
 
@@ -251,7 +330,7 @@ extension ChatControllerImpl {
                     }))
 
                     if let openMode {
-                        let reverseText = openMode.shouldOpenInApp ? self.presentationData.strings.Chat_ContextMenu_OpenInBrowser : self.presentationData.strings.Chat_ContextMenu_OpenInApp
+                        let reverseText = openMode.shouldOpenInApp ? self.presentationData.strings.Chat_ContextMenu_OpenInBrowser : self.presentationData.strings.Chat_ContextMenu_OpenInApp.replacingOccurrences(of: "Telegram", with: "Swiftgram") /* MARK: Swiftgram */
                         items.append(ActionSheetButtonItem(title: reverseText, color: .accent, action: { [weak self, weak actionSheet] in
                             actionSheet?.dismissAnimated()
                             guard let self else {
@@ -292,6 +371,8 @@ extension ChatControllerImpl {
                     }
                     self.present(UndoOverlayController(presentationData: self.presentationData, content: content, elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
                 }))
+                // RAY: «Переслать» / «Поделиться» and feature actions (e.g. TikTok) for the link (RGExtrasUIHooks.linkActions)
+                for rgAction in RGExtrasUIHooks.actions(forLink: RGExtrasLinkContext(context: self.context, url: url, present: { [weak self] c in self?.present(c, in: .window(.root)) })) { items.append(ActionSheetButtonItem(title: rgAction.title, color: .accent, action: { [weak actionSheet] in actionSheet?.dismissAnimated(); rgAction.action() })) }
                 if canAddToReadingList {
                     items.append(ActionSheetButtonItem(title: self.presentationData.strings.Conversation_AddToReadingList, color: .accent, action: { [weak actionSheet] in
                         actionSheet?.dismissAnimated()
@@ -365,7 +446,7 @@ extension ChatControllerImpl {
             )
 
             if let openMode {
-                let reverseText = openMode.shouldOpenInApp ? self.presentationData.strings.Chat_ContextMenu_OpenInBrowser : self.presentationData.strings.Chat_ContextMenu_OpenInApp
+                let reverseText = openMode.shouldOpenInApp ? self.presentationData.strings.Chat_ContextMenu_OpenInBrowser : self.presentationData.strings.Chat_ContextMenu_OpenInApp.replacingOccurrences(of: "Telegram", with: "Swiftgram") /* MARK: Swiftgram */
                 items.append(
                     .action(ContextMenuActionItem(text: reverseText, icon: { theme in return generateTintedImage(image: openMode.shouldOpenInApp ? UIImage(bundleImageName: "Chat/Context Menu/Globe") : UIImage(bundleImageName: "Chat/Context Menu/Browser"), color: theme.contextMenu.primaryColor) }, action: { [weak self] _, f in
                         f(.default)
@@ -396,6 +477,8 @@ extension ChatControllerImpl {
                 }))
             )
 
+                // RAY: «Переслать» / «Поделиться» and feature actions (e.g. TikTok) for the link (RGExtrasUIHooks.linkActions)
+            for rgAction in RGExtrasUIHooks.actions(forLink: RGExtrasLinkContext(context: self.context, url: url, present: { [weak self] c in self?.present(c, in: .window(.root)) })) { items.append(.action(ContextMenuActionItem(text: rgAction.title, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: rgAction.iconName), color: theme.contextMenu.primaryColor) }, action: { _, f in f(.default); rgAction.action() }))) }
             if canAddToReadingList {
                 items.append(
                     .action(ContextMenuActionItem(text: self.presentationData.strings.Conversation_AddToReadingList, icon: { theme in return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/ReadingList"), color: theme.contextMenu.primaryColor) }, action: { _, f in

@@ -2,21 +2,36 @@ load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 
+sgdeps = [
+    "//submodules/BuildConfig:BuildConfig",
+    "//Raygram/RGSimpleSettings:RGSimpleSettings",
+    "//Raygram/RGStrings:RGStrings"
+]
+
+sgsrc = [
+    "//Raygram/RGRecentSessionApiId:RGRecentSessionApiId",
+]
+
 swift_library(
     name = "SettingsUI",
     module_name = "SettingsUI",
-    srcs = glob([
+    srcs = sgsrc + glob([
 		"Sources/**/*.swift",
     ]),
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgdeps + [
+        # RAY: RayGram menu (search bridge, W1-3)
+        "//Raygram/RGSettingsMenu:RGSettingsMenu",
+        # RAY: imported directly by SettingsUI files the features own (W2-3 translation, W2-5 icon names)
+        "//Raygram/RGCore:RGCore",
+        "//Raygram/Features/Shared:RGFeaturesShared",
+        # RAY: the own number as features show it on the change-number screen (W3-5)
+        "//Raygram/RGHooks:RGHooks",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/Display:Display",
-        "//submodules/Postbox:Postbox",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/MtProtoKit:MtProtoKit",
         "//submodules/TelegramPresentationData:TelegramPresentationData",
@@ -96,6 +111,9 @@ swift_library(
         "//submodules/WebPBinding:WebPBinding",
         "//submodules/Components/ReactionImageComponent:ReactionImageComponent",
         "//submodules/TranslateUI:TranslateUI",
+        "//submodules/TelegramUI/Components/Chat/ChatInputDictation",
+        "//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine",
+        "//submodules/TelegramUI/Components/Settings/SpeechToTextSettingsScreen",
         "//submodules/QrCodeUI:QrCodeUI",
         "//submodules/AnimatedStickerNode:AnimatedStickerNode",
         "//submodules/TelegramAnimatedStickerNode:TelegramAnimatedStickerNode",
@@ -140,6 +158,7 @@ swift_library(
         "//submodules/TelegramUI/Components/SliderComponent",
         "//submodules/TelegramUI/Components/AlertComponent",
         "//submodules/TelegramUI/Components/AlertComponent/AlertInputFieldComponent",
+        "//submodules/TelegramUI/Components/AlertComponent/AlertCheckComponent",
         "//submodules/TelegramUI/Components/EdgeEffect",
         "//submodules/TelegramUI/Components/AvatarEditorScreen",
         "//submodules/TelegramUI/Components/Settings/PeerSelectionScreen",
@@ -164,6 +183,7 @@ swift_library(
     deps = [
         ":SettingsUI",
         "//submodules/TelegramCore:TelegramCore",
+        "//submodules/TelegramUIPreferences:TelegramUIPreferences",
     ],
 )
 

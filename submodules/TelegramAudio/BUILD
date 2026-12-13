@@ -1,18 +1,27 @@
-load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library", "swift_test")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
+
+sgdeps = [
+    "//Raygram/RGSimpleSettings:RGSimpleSettings"
+]
 
 swift_library(
     name = "TelegramAudio",
     module_name = "TelegramAudio",
     srcs = glob([
         "Sources/**/*.swift",
-    ]),
+    ]) + [
+        # RAY: built-in microphone policy of the voice zone (W3-1)
+        "//Raygram/Features/Voice:TelegramAudioPoints",
+    ],
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgdeps + [
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+        # RAY: hook point container (RGHookPoint)
+        "//Raygram/RGCore:RGCore",
     ],
     visibility = [
         "//visibility:public",
@@ -24,6 +33,8 @@ swift_library(
     testonly = True,
     srcs = glob([
         "Tests/**/*.swift",
+    ], exclude = [
+        "Tests/Policy/**",
     ]),
     deps = [
         ":TelegramAudio",
@@ -46,5 +57,22 @@ ios_unit_test(
     ],
     visibility = [
         "//visibility:public",
+    ],
+)
+
+# Host (macOS) test of the session policy: the policy and the value types it uses need nothing but
+# Foundation, so they are compiled straight into the test, without UIKit or AVFoundation.
+# Run with `./build-input/bazel-9.2.0-darwin-arm64 test //submodules/TelegramAudio:AudioSessionConcurrencyPolicyTests`.
+swift_test(
+    name = "AudioSessionConcurrencyPolicyTests",
+    srcs = [
+        "Sources/AudioSessionConcurrencyPolicy.swift",
+        "Sources/ConcurrentAudioSessionSwitch.swift",
+        "Sources/ManagedAudioSessionTypes.swift",
+    ] + glob([
+        "Tests/Policy/**/*.swift",
+    ]),
+    copts = [
+        "-warnings-as-errors",
     ],
 )

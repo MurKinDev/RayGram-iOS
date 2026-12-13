@@ -14,6 +14,7 @@ import MediaResources
 import WallpaperResources
 
 import AccountContext
+import AlertComponent
 import ContextUI
 import UndoUI
 import PremiumUI
@@ -32,11 +33,10 @@ private final class ThemeSettingsControllerArguments {
     let openNameColorSettings: () -> Void
     let selectAccentColor: (PresentationThemeAccentColor?) -> Void
     let openAccentColorPicker: (PresentationThemeReference, Bool) -> Void
+    let toggleBubbleMode: (Bool) -> Void
     let toggleNightTheme: (Bool) -> Void
     let openAutoNightTheme: () -> Void
-    let toggleAmoledMode: (Bool) -> Void
     let openTextSize: () -> Void
-    let openFontPicker: () -> Void
     let openBubbleSettings: () -> Void
     let openPowerSavingSettings: () -> Void
     let openStickersAndEmoji: () -> Void
@@ -55,11 +55,10 @@ private final class ThemeSettingsControllerArguments {
         openNameColorSettings: @escaping () -> Void,
         selectAccentColor: @escaping (PresentationThemeAccentColor?) -> Void,
         openAccentColorPicker: @escaping (PresentationThemeReference, Bool) -> Void,
+        toggleBubbleMode: @escaping (Bool) -> Void,
         toggleNightTheme: @escaping (Bool) -> Void,
         openAutoNightTheme: @escaping () -> Void,
-        toggleAmoledMode: @escaping (Bool) -> Void,
         openTextSize: @escaping () -> Void,
-        openFontPicker: @escaping () -> Void,
         openBubbleSettings: @escaping () -> Void,
         openPowerSavingSettings: @escaping () -> Void,
         openStickersAndEmoji: @escaping () -> Void,
@@ -77,11 +76,10 @@ private final class ThemeSettingsControllerArguments {
         self.openNameColorSettings = openNameColorSettings
         self.selectAccentColor = selectAccentColor
         self.openAccentColorPicker = openAccentColorPicker
+        self.toggleBubbleMode = toggleBubbleMode
         self.toggleNightTheme = toggleNightTheme
         self.openAutoNightTheme = openAutoNightTheme
-        self.toggleAmoledMode = toggleAmoledMode
         self.openTextSize = openTextSize
-        self.openFontPicker = openFontPicker
         self.openBubbleSettings = openBubbleSettings
         self.openPowerSavingSettings = openPowerSavingSettings
         self.openStickersAndEmoji = openStickersAndEmoji
@@ -129,15 +127,14 @@ public enum ThemeSettingsEntryTag: ItemListItemTag {
 private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
     case themeListHeader(PresentationTheme, String)
     case chatPreview(PresentationTheme, TelegramWallpaper, PresentationFontSize, PresentationChatBubbleCorners, PresentationStrings, PresentationDateTimeFormat, PresentationPersonNameOrder, [ChatPreviewMessageItem])
-    case themes(PresentationTheme, PresentationStrings, [PresentationThemeReference], PresentationThemeReference, Bool, [String: [StickerPackItem]], [Int64: PresentationThemeAccentColor], [Int64: TelegramWallpaper])
+    case themes(PresentationTheme, PresentationStrings, [PresentationThemeReference], PresentationThemeReference, Bool, Bool, [String: [StickerPackItem]], [Int64: PresentationThemeAccentColor], [Int64: TelegramWallpaper])
     case chatTheme(PresentationTheme, String)
     case wallpaper(PresentationTheme, String)
     case nameColor(PresentationTheme, String, String, PeerNameColors.Colors?, PeerNameColors.Colors?)
+    case bubbleMode(PresentationTheme, String, Bool)
     case autoNight(PresentationTheme, String, Bool, Bool)
     case autoNightTheme(PresentationTheme, String, String)
-    case amoledMode(PresentationTheme, String, Bool)
     case textSize(PresentationTheme, String, String)
-    case customFont(PresentationTheme, String, String)
     case bubbleSettings(PresentationTheme, String, String)
     case iconHeader(PresentationTheme, String)
     case iconItem(PresentationTheme, PresentationStrings, [PresentationAppIcon], Bool, String?)
@@ -152,9 +149,9 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
         switch self {
         case .themeListHeader, .chatPreview, .themes, .chatTheme, .wallpaper, .nameColor:
                 return ThemeSettingsControllerSection.chatPreview.rawValue
-            case .autoNight, .autoNightTheme, .amoledMode:
+            case .bubbleMode, .autoNight, .autoNightTheme:
                 return ThemeSettingsControllerSection.nightMode.rawValue
-            case .textSize, .customFont, .bubbleSettings:
+            case .textSize, .bubbleSettings:
                 return ThemeSettingsControllerSection.message.rawValue
             case .iconHeader, .iconItem:
                 return ThemeSettingsControllerSection.icon.rawValue
@@ -179,34 +176,32 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
             return 4
         case .nameColor:
             return 5
-        case .autoNight:
+        case .bubbleMode:
             return 6
-        case .autoNightTheme:
+        case .autoNight:
             return 7
-        case .amoledMode:
+        case .autoNightTheme:
             return 8
         case .textSize:
             return 9
-        case .customFont:
-            return 10
         case .bubbleSettings:
-            return 11
+            return 10
         case .powerSaving:
-            return 12
+            return 11
         case .stickersAndEmoji:
-            return 13
+            return 12
         case .iconHeader:
-            return 14
+            return 13
         case .iconItem:
-            return 15
+            return 14
         case .otherHeader:
-            return 16
+            return 15
         case .sendWithCmdEnter:
-            return 17
+            return 16
         case .showNextMediaOnTap:
-            return 18
+            return 17
         case .showNextMediaOnTapInfo:
-            return 19
+            return 18
         }
     }
     
@@ -218,8 +213,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                 } else {
                     return false
                 }
-            case let .themes(lhsTheme, lhsStrings, lhsThemes, lhsCurrentTheme, lhsNightMode, lhsAnimatedEmojiStickers, lhsThemeAccentColors, lhsThemeSpecificChatWallpapers):
-                if case let .themes(rhsTheme, rhsStrings, rhsThemes, rhsCurrentTheme, rhsNightMode, rhsAnimatedEmojiStickers, rhsThemeAccentColors, rhsThemeSpecificChatWallpapers) = rhs, lhsTheme === rhsTheme, lhsStrings === rhsStrings, lhsThemes == rhsThemes, lhsCurrentTheme == rhsCurrentTheme, lhsNightMode == rhsNightMode, lhsAnimatedEmojiStickers == rhsAnimatedEmojiStickers, lhsThemeAccentColors == rhsThemeAccentColors, lhsThemeSpecificChatWallpapers == rhsThemeSpecificChatWallpapers {
+            case let .themes(lhsTheme, lhsStrings, lhsThemes, lhsCurrentTheme, lhsNightMode, lhsBubbleMode, lhsAnimatedEmojiStickers, lhsThemeAccentColors, lhsThemeSpecificChatWallpapers):
+                if case let .themes(rhsTheme, rhsStrings, rhsThemes, rhsCurrentTheme, rhsNightMode, rhsBubbleMode, rhsAnimatedEmojiStickers, rhsThemeAccentColors, rhsThemeSpecificChatWallpapers) = rhs, lhsTheme === rhsTheme, lhsStrings === rhsStrings, lhsThemes == rhsThemes, lhsCurrentTheme == rhsCurrentTheme, lhsNightMode == rhsNightMode, lhsBubbleMode == rhsBubbleMode, lhsAnimatedEmojiStickers == rhsAnimatedEmojiStickers, lhsThemeAccentColors == rhsThemeAccentColors, lhsThemeSpecificChatWallpapers == rhsThemeSpecificChatWallpapers {
                     return true
                 } else {
                     return false
@@ -242,6 +237,12 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                 } else {
                     return false
                 }
+            case let .bubbleMode(lhsTheme, lhsText, lhsValue):
+                if case let .bubbleMode(rhsTheme, rhsText, rhsValue) = rhs, lhsTheme === rhsTheme, lhsText == rhsText, lhsValue == rhsValue {
+                    return true
+                } else {
+                    return false
+                }
             case let .autoNight(lhsTheme, lhsText, lhsValue, lhsEnabled):
                 if case let .autoNight(rhsTheme, rhsText, rhsValue, rhsEnabled) = rhs, lhsTheme === rhsTheme, lhsText == rhsText, lhsValue == rhsValue, lhsEnabled == rhsEnabled {
                     return true
@@ -254,20 +255,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                 } else {
                     return false
                 }
-            case let .amoledMode(lhsTheme, lhsText, lhsValue):
-                if case let .amoledMode(rhsTheme, rhsText, rhsValue) = rhs, lhsTheme === rhsTheme, lhsText == rhsText, lhsValue == rhsValue {
-                    return true
-                } else {
-                    return false
-                }
             case let .textSize(lhsTheme, lhsText, lhsValue):
                 if case let .textSize(rhsTheme, rhsText, rhsValue) = rhs, lhsTheme === rhsTheme, lhsText == rhsText, lhsValue == rhsValue {
-                    return true
-                } else {
-                    return false
-                }
-            case let .customFont(lhsTheme, lhsText, lhsValue):
-                if case let .customFont(rhsTheme, rhsText, rhsValue) = rhs, lhsTheme === rhsTheme, lhsText == rhsText, lhsValue == rhsValue {
                     return true
                 } else {
                     return false
@@ -344,8 +333,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
         switch self {
             case let .chatPreview(theme, wallpaper, fontSize, chatBubbleCorners, strings, dateTimeFormat, nameDisplayOrder, items):
                 return ThemeSettingsChatPreviewItem(context: arguments.context, systemStyle: .glass, theme: theme, componentTheme: theme, strings: strings, sectionId: self.section, fontSize: fontSize, chatBubbleCorners: chatBubbleCorners, wallpaper: wallpaper, dateTimeFormat: dateTimeFormat, nameDisplayOrder: nameDisplayOrder, messageItems: items)
-            case let .themes(theme, strings, chatThemes, currentTheme, nightMode, animatedEmojiStickers, themeSpecificAccentColors, themeSpecificChatWallpapers):
-                return ThemeCarouselThemeItem(context: arguments.context, theme: theme, strings: strings, sectionId: self.section, themes: chatThemes, hasNoTheme: false, animatedEmojiStickers: animatedEmojiStickers, themeSpecificAccentColors: themeSpecificAccentColors, themeSpecificChatWallpapers: themeSpecificChatWallpapers, nightMode: nightMode, currentTheme: currentTheme, updatedTheme: { theme in
+            case let .themes(theme, strings, chatThemes, currentTheme, nightMode, bubbleMode, animatedEmojiStickers, themeSpecificAccentColors, themeSpecificChatWallpapers):
+                return ThemeCarouselThemeItem(context: arguments.context, theme: theme, strings: strings, sectionId: self.section, themes: chatThemes, hasNoTheme: false, animatedEmojiStickers: animatedEmojiStickers, themeSpecificAccentColors: themeSpecificAccentColors, themeSpecificChatWallpapers: themeSpecificChatWallpapers, nightMode: nightMode, bubbleless: !bubbleMode, currentTheme: currentTheme, updatedTheme: { theme in
                     if let theme {
                         arguments.selectTheme(theme)
                     }
@@ -374,6 +363,10 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, label: "", labelStyle: .image(image: colorImage, size: colorImage.size), sectionId: self.section, style: .blocks, action: {
                     arguments.openNameColorSettings()
                 })
+            case let .bubbleMode(_, title, value):
+                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
+                    arguments.toggleBubbleMode(value)
+                })
             case let .autoNight(_, title, value, enabled):
                 return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, sectionId: self.section, style: .blocks, updated: { value in
                     arguments.toggleNightTheme(value)
@@ -382,17 +375,9 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: nil, title: text, label: value, labelStyle: .text, sectionId: self.section, style: .blocks, disclosureStyle: .arrow, action: {
                     arguments.openAutoNightTheme()
                 })
-            case let .amoledMode(_, title, value):
-                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
-                    arguments.toggleAmoledMode(value)
-                })
             case let .textSize(_, text, value):
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: nil, title: text, label: value, labelStyle: .text, sectionId: self.section, style: .blocks, disclosureStyle: .arrow, action: {
                     arguments.openTextSize()
-                })
-            case let .customFont(_, text, value):
-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: nil, title: text, label: value, labelStyle: .text, sectionId: self.section, style: .blocks, disclosureStyle: .arrow, action: {
-                    arguments.openFontPicker()
                 })
             case let .bubbleSettings(_, text, value):
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: nil, title: text, label: value, labelStyle: .text, sectionId: self.section, style: .blocks, disclosureStyle: .arrow, action: {
@@ -443,7 +428,8 @@ private func themeSettingsControllerEntries(
     chatThemes: [PresentationThemeReference],
     animatedEmojiStickers: [String: [StickerPackItem]],
     accountPeer: EnginePeer?,
-    nameColors: PeerNameColors
+    nameColors: PeerNameColors,
+    showsBubbleModeSwitch: Bool
 ) -> [ThemeSettingsControllerEntry] {
     var entries: [ThemeSettingsControllerEntry] = []
     
@@ -467,9 +453,13 @@ private func themeSettingsControllerEntries(
     
     entries.append(.chatPreview(presentationData.theme, presentationData.chatWallpaper, presentationData.chatFontSize, presentationData.chatBubbleCorners, presentationData.strings, presentationData.dateTimeFormat, presentationData.nameDisplayOrder, [ChatPreviewMessageItem(outgoing: false, reply: (authorName, presentationData.strings.Appearance_PreviewReplyText), text: presentationData.strings.Appearance_PreviewIncomingText, nameColor: nameColor, backgroundEmojiId: accountPeer?.backgroundEmojiId), ChatPreviewMessageItem(outgoing: true, reply: nil, text: presentationData.strings.Appearance_PreviewOutgoingText, nameColor: .preset(.blue), backgroundEmojiId: nil)]))
     
-    entries.append(.themes(presentationData.theme, presentationData.strings, chatThemes, themeReference, presentationThemeSettings.automaticThemeSwitchSetting.force || presentationData.autoNightModeTriggered, animatedEmojiStickers, presentationThemeSettings.themeSpecificAccentColors, presentationThemeSettings.themeSpecificChatWallpapers))
-    entries.append(.chatTheme(presentationData.theme, strings.Settings_ChatThemes))
-    entries.append(.wallpaper(presentationData.theme, strings.Settings_ChatBackground))
+    let bubbleMode = presentationThemeSettings.chatBubbleSettings.bubbleMode
+    entries.append(.themes(presentationData.theme, presentationData.strings, chatThemes, themeReference, presentationThemeSettings.automaticThemeSwitchSetting.force || presentationData.autoNightModeTriggered, bubbleMode, animatedEmojiStickers, presentationThemeSettings.themeSpecificAccentColors, presentationThemeSettings.themeSpecificChatWallpapers))
+    // Without bubbles chats have no wallpaper, so the chat theme and background pickers have nothing to set.
+    if bubbleMode {
+        entries.append(.chatTheme(presentationData.theme, strings.Settings_ChatThemes))
+        entries.append(.wallpaper(presentationData.theme, strings.Settings_ChatBackground))
+    }
     
     let colors: PeerNameColors.Colors
     switch nameColor {
@@ -481,6 +471,9 @@ private func themeSettingsControllerEntries(
     let profileColors = profileColor.flatMap { nameColors.getProfile($0, dark: presentationData.theme.overallDarkAppearance, subject: .palette) }
     entries.append(.nameColor(presentationData.theme, presentationData.strings.Settings_YourColor, accountPeer?.compactDisplayTitle ?? "", colors, profileColors))
     
+    if showsBubbleModeSwitch {
+        entries.append(.bubbleMode(presentationData.theme, strings.Appearance_BubbleMode, bubbleMode))
+    }
     entries.append(.autoNight(presentationData.theme, strings.Appearance_NightTheme, presentationThemeSettings.automaticThemeSwitchSetting.force, !presentationData.autoNightModeTriggered || presentationThemeSettings.automaticThemeSwitchSetting.force))
     let autoNightMode: String
     switch presentationThemeSettings.automaticThemeSwitchSetting.trigger {
@@ -498,7 +491,6 @@ private func themeSettingsControllerEntries(
             autoNightMode = strings.AutoNightTheme_Automatic
     }
     entries.append(.autoNightTheme(presentationData.theme, strings.Appearance_AutoNightTheme, autoNightMode))
-    entries.append(.amoledMode(presentationData.theme, "AMOLED чистый чёрный (#000000)", RayGramSettings.amoledMode))
     
     let textSizeValue: String
     if presentationThemeSettings.useSystemFont {
@@ -511,12 +503,11 @@ private func themeSettingsControllerEntries(
         }
     }
     entries.append(.textSize(presentationData.theme, strings.Appearance_TextSizeSetting, textSizeValue))
-    entries.append(.customFont(presentationData.theme, "Шрифт интерфейса", RayGramFontManager.shared.currentFontDisplayName))
     entries.append(.bubbleSettings(presentationData.theme, strings.Appearance_BubbleCornersSetting, ""))
     entries.append(.powerSaving)
     entries.append(.stickersAndEmoji)
     
-    if !availableAppIcons.isEmpty {
+    if availableAppIcons.count > 1 { // RAY: RayGram ships one icon (the ray) — nothing to choose, no picker
         entries.append(.iconHeader(presentationData.theme, strings.Appearance_AppIcon.uppercased()))
         entries.append(.iconItem(presentationData.theme, presentationData.strings, availableAppIcons, isPremium, currentAppIconName))
     }
@@ -536,6 +527,18 @@ public protocol ThemeSettingsController {
 }
 
 private final class ThemeSettingsControllerImpl: ItemListController, ThemeSettingsController {
+}
+
+func themeRemoveConfirmationController(context: AccountContext, presentationData: PresentationData, action: @escaping () -> Void) -> ViewController {
+    return AlertScreen(
+        title: presentationData.strings.Appearance_RemoveThemeAlert_Title,
+        text: presentationData.strings.Appearance_RemoveThemeAlert_Text,
+        actions: [
+            AlertScreen.Action(title: presentationData.strings.Common_Cancel),
+            AlertScreen.Action(title: presentationData.strings.Appearance_RemoveTheme, type: .defaultDestructive, action: action)
+        ],
+        updatedPresentationData: (initial: presentationData, signal: .single(presentationData))
+    )
 }
 
 public func themeSettingsController(context: AccountContext, focusOnItemTag: ThemeSettingsEntryTag? = nil) -> ViewController {
@@ -565,7 +568,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
     }
     
     let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
-    if (premiumConfiguration.isPremiumDisabled || context.account.testingEnvironment) && !RayGramSettings.localPremium {
+    if (premiumConfiguration.isPremiumDisabled || context.account.testingEnvironment) && !RGLocalPremiumSettings.isEnabled {
         appIcons = appIcons.filter { !$0.isPremium } 
     }
     
@@ -615,6 +618,12 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
         selectAccentColorImpl?(accentColor)
     }, openAccentColorPicker: { themeReference, create in
         openAccentColorPickerImpl?(themeReference, create)
+    }, toggleBubbleMode: { value in
+        let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
+            var current = current
+            current.chatBubbleSettings.bubbleMode = value
+            return current
+        }).start()
     }, toggleNightTheme: { value in
         let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
             var current = current
@@ -624,12 +633,6 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
         presentCrossfadeControllerImpl?(true)
     }, openAutoNightTheme: {
         pushControllerImpl?(themeAutoNightSettingsController(context: context))
-    }, toggleAmoledMode: { value in
-        RayGramSettings.amoledMode = value
-        let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
-            return current.withUpdatedAmoledMode(value)
-        }).start()
-        presentCrossfadeControllerImpl?(true)
     }, openTextSize: {
         let _ = (context.sharedContext.accountManager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
         |> take(1)
@@ -637,8 +640,6 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
             let settings = view.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
             pushControllerImpl?(TextSizeSelectionController(context: context, presentationThemeSettings: settings))
         })
-    }, openFontPicker: {
-        pushControllerImpl?(rayGramFontPickerScreen(context: context))
     }, openBubbleSettings: {
         let _ = (context.sharedContext.accountManager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
         |> take(1)
@@ -664,7 +665,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
     }, selectAppIcon: { icon in
         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
         |> deliverOnMainQueue).start(next: { peer in
-            let isPremium = (peer?.isPremium ?? false) || RayGramSettings.localPremium
+            let isPremium = (peer?.isPremium ?? false) || RGLocalPremiumSettings.isEnabled
             if icon.isPremium && !isPremium {
                 var replaceImpl: ((ViewController) -> Void)?
                 let controller = PremiumDemoScreen(context: context, subject: .appIcons, source: .other, action: {
@@ -817,7 +818,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                 }
                 items.append(.action(ContextMenuActionItem(text: presentationData.strings.Appearance_ShareTheme, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Share"), color: theme.contextMenu.primaryColor) }, action: { c, f in
                     c?.dismiss(completion: {
-                        let shareController = context.sharedContext.makeShareController(context: context, params: ShareControllerParams(subject: .url("https://t.me/addtheme/\(theme.theme.slug)"), preferredAction: .default, actionCompleted: {
+                        let shareController = context.sharedContext.makeShareScreen(context: context, params: ShareControllerParams(subject: .url("https://t.me/addtheme/\(theme.theme.slug)"), preferredAction: .default, actionCompleted: {
                             let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                             presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .linkCopied(title: nil, text: presentationData.strings.Conversation_LinkCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), nil)
                         }))
@@ -826,10 +827,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                 })))
                 items.append(.action(ContextMenuActionItem(text: presentationData.strings.Appearance_RemoveTheme, textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { c, f in
                     c?.dismiss(completion: {
-                        let actionSheet = ActionSheetController(presentationData: presentationData)
-                        var items: [ActionSheetItem] = []
-                        items.append(ActionSheetButtonItem(title: presentationData.strings.Appearance_RemoveThemeConfirmation, color: .destructive, action: { [weak actionSheet] in
-                            actionSheet?.dismissAnimated()
+                        presentControllerImpl?(themeRemoveConfirmationController(context: context, presentationData: presentationData, action: {
                             let _ = (cloudThemes.get()
                             |> take(1)
                             |> deliverOnMainQueue).start(next: { themes in
@@ -861,13 +859,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                                 
                                 let _ = deleteThemeInteractively(account: context.account, accountManager: context.sharedContext.accountManager, theme: theme.theme).start()
                             })
-                        }))
-                        actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
-                            ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
-                                actionSheet?.dismissAnimated()
-                            })
-                        ])])
-                        presentControllerImpl?(actionSheet, nil)
+                        }), nil)
                     })
                 })))
             } else {
@@ -1067,7 +1059,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                     }
                     items.append(.action(ContextMenuActionItem(text: presentationData.strings.Appearance_ShareTheme, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Share"), color: theme.contextMenu.primaryColor) }, action: { c, f in
                         c?.dismiss(completion: {
-                            let shareController = context.sharedContext.makeShareController(context: context, params: ShareControllerParams(subject: .url("https://t.me/addtheme/\(cloudTheme.theme.slug)"), preferredAction: .default, actionCompleted: {
+                            let shareController = context.sharedContext.makeShareScreen(context: context, params: ShareControllerParams(subject: .url("https://t.me/addtheme/\(cloudTheme.theme.slug)"), preferredAction: .default, actionCompleted: {
                                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                                 presentControllerImpl?(UndoOverlayController(presentationData: presentationData, content: .linkCopied(title: nil, text: presentationData.strings.Conversation_LinkCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), nil)
                             }))
@@ -1077,10 +1069,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                     if cloudThemeExists {
                         items.append(.action(ContextMenuActionItem(text: presentationData.strings.Appearance_RemoveTheme, textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { c, f in
                             c?.dismiss(completion: {
-                                let actionSheet = ActionSheetController(presentationData: presentationData)
-                                var items: [ActionSheetItem] = []
-                                items.append(ActionSheetButtonItem(title: presentationData.strings.Appearance_RemoveThemeConfirmation, color: .destructive, action: { [weak actionSheet] in
-                                    actionSheet?.dismissAnimated()
+                                presentControllerImpl?(themeRemoveConfirmationController(context: context, presentationData: presentationData, action: {
                                     let _ = (cloudThemes.get()
                                     |> take(1)
                                     |> deliverOnMainQueue).start(next: { themes in
@@ -1116,13 +1105,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                                         
                                         let _ = deleteThemeInteractively(account: context.account, accountManager: context.sharedContext.accountManager, theme: cloudTheme.theme).start()
                                     })
-                                }))
-                                actionSheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
-                                    ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
-                                        actionSheet?.dismissAnimated()
-                                    })
-                                ])])
-                                presentControllerImpl?(actionSheet, nil)
+                                }), nil)
                             })
                         })))
                     }
@@ -1133,6 +1116,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
         })
     })
 
+    let previousBubbleMode = Atomic<Bool?>(value: nil)
+    
     let signal = combineLatest(
         queue: .mainQueue(),
         context.sharedContext.presentationData,
@@ -1140,7 +1125,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
             ApplicationSpecificSharedDataKeys.presentationThemeSettings,
             ApplicationSpecificSharedDataKeys.chatSettings,
             ApplicationSpecificSharedDataKeys.mediaDisplaySettings,
-            SharedDataKeys.chatThemes
+            SharedDataKeys.chatThemes,
+            ApplicationSpecificSharedDataKeys.sgStatus // MARK: Swiftgram
         ]),
         cloudThemes.get(),
         availableAppIcons,
@@ -1155,10 +1141,16 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
         let chatSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.chatSettings]?.get(ChatSettings.self) ?? ChatSettings.defaultSettings
         let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings
         
-        let isPremium = (peerView.peers[peerView.peerId]?.isPremium ?? false) || RayGramSettings.localPremium
+        // MARK: Swiftgram
+        let sgStatus = sharedData.entries[ApplicationSpecificSharedDataKeys.sgStatus]?.get(SGStatus.self) ?? SGStatus.default
+        let isPremium = sgStatus.status > 1 || RGLocalPremiumSettings.isEnabled
+        
+        let bubbleMode = settings.chatBubbleSettings.bubbleMode
         
         let themeReference: PresentationThemeReference
-        if presentationData.autoNightModeTriggered {
+        if !bubbleMode {
+            themeReference = bubblelessCarouselSelection(settings: settings, autoNightModeTriggered: presentationData.autoNightModeTriggered)
+        } else if presentationData.autoNightModeTriggered {
             if let _ = settings.theme.emoticon {
                 themeReference = settings.theme
             } else {
@@ -1189,10 +1181,17 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
         availableThemes.append(contentsOf: cloudThemes)
         
         var chatThemes = cloudThemes.filter { $0.emoticon != nil }
-        chatThemes.insert(.builtin(.dayClassic), at: 0)
+        if !bubbleMode {
+            chatThemes = bubblelessCarouselThemes(chatThemes: chatThemes)
+        } else {
+            chatThemes.insert(.builtin(.dayClassic), at: 0)
+        }
+        // The hidden rows slide only on the update where the mode flipped.
+        let bubbleModeChanged = previousBubbleMode.swap(bubbleMode).flatMap { $0 != bubbleMode } ?? false
+        let showsBubbleModeSwitch = showsBubbleFreeModeSetting(isBubbleFreeModeAvailable: isBubbleFreeModeAvailable(appConfiguration: context.currentAppConfiguration.with { $0 }), isInUse: !bubbleMode)
         
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.Appearance_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: themeSettingsControllerEntries(presentationData: presentationData, presentationThemeSettings: settings, chatSettings: chatSettings, mediaSettings: mediaSettings, themeReference: themeReference, availableThemes: availableThemes, availableAppIcons: availableAppIcons, currentAppIconName: currentAppIconName, isPremium: isPremium, chatThemes: chatThemes, animatedEmojiStickers: animatedEmojiStickers, accountPeer: accountPeer, nameColors: context.peerNameColors), style: .blocks, ensureVisibleItemTag: focusOnItemTag, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: themeSettingsControllerEntries(presentationData: presentationData, presentationThemeSettings: settings, chatSettings: chatSettings, mediaSettings: mediaSettings, themeReference: themeReference, availableThemes: availableThemes, availableAppIcons: availableAppIcons, currentAppIconName: currentAppIconName, isPremium: isPremium, chatThemes: chatThemes, animatedEmojiStickers: animatedEmojiStickers, accountPeer: accountPeer, nameColors: context.peerNameColors, showsBubbleModeSwitch: showsBubbleModeSwitch), style: .blocks, ensureVisibleItemTag: focusOnItemTag, animateChanges: bubbleModeChanged)
         
         return (controllerState, (listState, arguments))
     }
@@ -1264,8 +1263,10 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
             }
             
             let sectionInset = max(16.0, floor((controller.displayNode.frame.width - 674.0) / 2.0))
+            // iPhone Duo: the list's margins are per side beside the side strip.
+            let sectionMargins = controller.currentlyAppliedLayout?.listSideMargins(base: sectionInset) ?? (left: sectionInset, right: sectionInset)
             
-            let crossfadeController = ThemeSettingsCrossfadeController(view: view, topOffset: topOffset, bottomOffset: bottomOffset, leftOffset: leftOffset, sideInset: sectionInset)
+            let crossfadeController = ThemeSettingsCrossfadeController(view: view, topOffset: topOffset, bottomOffset: bottomOffset, leftOffset: leftOffset, sideInset: sectionMargins.left, rightSideInset: sectionMargins.right)
             crossfadeController.didAppear = { [weak themeItemNode] in
                 if view != nil {
                     themeItemNode?.animateCrossfadeTransition()
@@ -1301,9 +1302,9 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
         let currentTheme = context.sharedContext.accountManager.transaction { transaction -> (PresentationThemeReference) in
             let settings = transaction.getSharedData(ApplicationSpecificSharedDataKeys.presentationThemeSettings)?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
             if autoNightModeTriggered {
-                return settings.automaticThemeSwitchSetting.theme
+                return settings.currentModeAutomaticThemeSwitchSetting.theme
             } else {
-                return settings.theme
+                return settings.currentModeTheme
             }
         }
         
@@ -1330,6 +1331,12 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
             }
 
             let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
+                if !current.chatBubbleSettings.bubbleMode {
+                    var updated = current
+                    updated.currentModeTheme = updatedTheme
+                    updated.currentModeAutomaticThemeSwitchSetting.theme = bubblelessAutomaticTheme(afterSelecting: updatedTheme, current: updated.currentModeAutomaticThemeSwitchSetting.theme)
+                    return updated
+                }
                 var updatedAutomaticThemeSwitchSetting = current.automaticThemeSwitchSetting
                 if case let .cloud(info) = updatedTheme, info.theme.settings?.contains(where: { $0.baseTheme == .night || $0.baseTheme == .tinted }) ?? false {
                     updatedAutomaticThemeSwitchSetting.theme = updatedTheme
@@ -1378,9 +1385,9 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
         |> deliverOnMainQueue).start(next: { presetWallpaper in
             let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
                 let autoNightModeTriggered = context.sharedContext.currentPresentationData.with { $0 }.autoNightModeTriggered
-                var currentTheme = current.theme
+                var currentTheme = current.currentModeTheme
                 if autoNightModeTriggered {
-                    currentTheme = current.automaticThemeSwitchSetting.theme
+                    currentTheme = current.currentModeAutomaticThemeSwitchSetting.theme
                 }
                 
                 let generalThemeReference: PresentationThemeReference
@@ -1391,8 +1398,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                 }
                 
                 currentTheme = generalThemeReference
-                var updatedTheme = current.theme
-                var updatedAutomaticThemeSwitchSetting = current.automaticThemeSwitchSetting
+                var updatedTheme = current.currentModeTheme
+                var updatedAutomaticThemeSwitchSetting = current.currentModeAutomaticThemeSwitchSetting
                 
                 if autoNightModeTriggered {
                     updatedAutomaticThemeSwitchSetting.theme = generalThemeReference
@@ -1404,7 +1411,6 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                     return current
                 }
                 
-                let themePreferredBaseTheme = current.themePreferredBaseTheme
                 var themeSpecificChatWallpapers = current.themeSpecificChatWallpapers
                 var themeSpecificAccentColors = current.themeSpecificAccentColors
                 themeSpecificAccentColors[generalThemeReference.index] = accentColor?.withUpdatedWallpaper(presetWallpaper)
@@ -1420,7 +1426,12 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                     }
                 }
                 
-                return PresentationThemeSettings(theme: updatedTheme, themePreferredBaseTheme: themePreferredBaseTheme, themeSpecificAccentColors: themeSpecificAccentColors, themeSpecificChatWallpapers: themeSpecificChatWallpapers, useSystemFont: current.useSystemFont, fontSize: current.fontSize, listsFontSize: current.listsFontSize, chatBubbleSettings: current.chatBubbleSettings, automaticThemeSwitchSetting: updatedAutomaticThemeSwitchSetting, largeEmoji: current.largeEmoji, reduceMotion: current.reduceMotion)
+                var updated = current
+                updated.currentModeTheme = updatedTheme
+                updated.currentModeAutomaticThemeSwitchSetting = updatedAutomaticThemeSwitchSetting
+                updated.themeSpecificAccentColors = themeSpecificAccentColors
+                updated.themeSpecificChatWallpapers = themeSpecificChatWallpapers
+                return updated
             }).start()
             
             presentCrossfadeControllerImpl?(true)
@@ -1456,7 +1467,10 @@ public final class ThemeSettingsCrossfadeController: ViewController {
     
     var didAppear: (() -> Void)?
     
-    public init(view: UIView? = nil, topOffset: CGFloat? = nil, bottomOffset: CGFloat? = nil, leftOffset: CGFloat? = nil, sideInset: CGFloat = 0.0) {
+    /// `sideInset` is the left margin; `rightSideInset` the right one when it differs (iPhone Duo's side strip
+    /// makes the list's right margin wider), else the left one.
+    public init(view: UIView? = nil, topOffset: CGFloat? = nil, bottomOffset: CGFloat? = nil, leftOffset: CGFloat? = nil, sideInset: CGFloat = 0.0, rightSideInset: CGFloat? = nil) {
+        let rightSideInset = rightSideInset ?? sideInset
         if let view = view {
             if let leftOffset = leftOffset {
                 if let view = view.snapshotView(afterScreenUpdates: false) {
@@ -1520,15 +1534,15 @@ public final class ThemeSettingsCrossfadeController: ViewController {
                     
                     if let topOffset = topOffset, let bottomOffset = bottomOffset {
                         var frame = view.frame
-                        frame.origin.x = frame.width - sideInset
+                        frame.origin.x = frame.width - rightSideInset
                         frame.origin.y = topOffset
-                        frame.size.width = sideInset
+                        frame.size.width = rightSideInset
                         frame.size.height = bottomOffset - topOffset
                         clipView.frame = frame
                         
                         frame = view.frame
                         frame.origin.y = -topOffset
-                        frame.size.width = sideInset
+                        frame.size.width = rightSideInset
                         frame.size.height = bottomOffset
                         view.frame = frame
                     }
@@ -1560,7 +1574,8 @@ public final class ThemeSettingsCrossfadeController: ViewController {
                 self.bottomSnapshotView = view
             }
         } else {
-            self.snapshotView = UIScreen.main.snapshotView(afterScreenUpdates: false)
+            // The screen the app is on: while iPhone Duo is unfolded `UIScreen.main` is the cover screen.
+            self.snapshotView = mainWindowScreen.snapshotView(afterScreenUpdates: false)
         }
         super.init(navigationBarPresentationData: nil)
         

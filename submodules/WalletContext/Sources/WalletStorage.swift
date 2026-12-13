@@ -815,3 +815,10 @@ func sanitizedWalletEngineDiagnostic(_ value: String) -> String {
             .prefix(256)
     )
 }
+
+@available(macOS 10.15, *)
+extension WalletContext.FatalStorageError {
+    public var isMissingKeychainEntitlement: Bool {
+        self == .keychainStatus(errSecMissingEntitlement)
+    }
+}

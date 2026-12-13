@@ -16,6 +16,7 @@ import AlertComponent
 import AlertCheckComponent
 import AppBundle
 import ContextUI
+import RGFeaturesShared // RAY: Swiftgram-parity settings (W5-SG)
 
 private final class RecentSessionsControllerArguments {
     let context: AccountContext
@@ -624,7 +625,7 @@ private final class RecentSessionsContextReferenceContentSource: ContextReferenc
     }
 
     func transitionInfo() -> ContextControllerReferenceViewInfo? {
-        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: UIScreen.main.bounds, insets: UIEdgeInsets(top: -4.0, left: 0.0, bottom: -4.0, right: 0.0))
+        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: mainWindowScreenBounds, insets: UIEdgeInsets(top: -4.0, left: 0.0, bottom: -4.0, right: 0.0))
     }
 }
 
@@ -717,8 +718,7 @@ public func recentSessionsController(context: AccountContext, activeSessionsCont
         }
         
         removeSessionDisposable.set(((webSessionsContext.remove(hash: sessionId)
-        |> mapToSignal { _ -> Signal<Void, NoError> in
-        })
+        |> ignoreValues)
         |> deliverOnMainQueue).start(error: { _ in
         }, completed: {
             updateState {
@@ -796,15 +796,24 @@ public func recentSessionsController(context: AccountContext, activeSessionsCont
                 id: "check",
                 component: AnyComponent(
                     AlertCheckComponent(title: presentationData.strings.RecentSessions_ConnectedBot_TerminateCheckbox(botUsername.isEmpty ? "" : "[\(botUsername)](peer)").string, initialValue: false, externalState: checkState, linkAction: {
-                        guard let connectedBotPeer, let infoController = context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: connectedBotPeer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) else {
+                        // Whether a profile opens is decided at once, so the alert is dismissed only when one will; the profile
+                        // is built and pushed after the dismissal. No source: the alert has gone by then.
+                        guard let connectedBotPeer, context.sharedContext.peerHasInfoController(connectedBotPeer) else {
                             return
+                        }
+                        func openProfile() {
+                            Task { @MainActor in
+                                context.sharedContext.pushPeerInfoController(context: context, peer: connectedBotPeer, push: { infoController in
+                                    pushControllerImpl?(infoController)
+                                })
+                            }
                         }
                         if let controller {
                             controller.dismiss(completion: {
-                                pushControllerImpl?(infoController)
+                                openProfile()
                             })
                         } else {
-                            pushControllerImpl?(infoController)
+                            openProfile()
                         }
                     })
                 )
@@ -867,15 +876,12 @@ public func recentSessionsController(context: AccountContext, activeSessionsCont
         removeWebSessionImpl(sessionId)
     }, terminateAllWebSessions: {
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        let controller = ActionSheetController(presentationData: presentationData)
-        let dismissAction: () -> Void = { [weak controller] in
-            controller?.dismissAnimated()
-        }
-        controller.setItemGroups([
-            ActionSheetItemGroup(items: [
-                ActionSheetButtonItem(title: presentationData.strings.AuthSessions_LogOutApplications, color: .destructive, action: {
-                    dismissAction()
-                    
+        let controller = AlertScreen(
+            context: context,
+            configuration: AlertScreen.Configuration(actionAlignment: .vertical),
+            text: presentationData.strings.AuthSessions_LogOutApplicationsText,
+            actions: [
+                .init(title: presentationData.strings.AuthSessions_LogOutApplications, type: .defaultDestructive, action: {
                     updateState {
                         return $0.withUpdatedTerminatingOtherSessions(true)
                     }
@@ -888,11 +894,11 @@ public func recentSessionsController(context: AccountContext, activeSessionsCont
                         }
                         mode.set(.sessions)
                     }))
-                })
-            ]),
-            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { dismissAction() })])
-            ])
-        presentControllerImpl?(controller, ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
+                }),
+                .init(title: presentationData.strings.Common_Cancel)
+            ]
+        )
+        presentControllerImpl?(controller, nil)
     }, addDevice: {
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         DeviceAccess.authorizeAccess(to: .camera(.qrCode), presentationData: presentationData, present: { c, a in
@@ -929,7 +935,7 @@ public func recentSessionsController(context: AccountContext, activeSessionsCont
             }, action: { _, f in
                 f(.default)
                 ttlAction(value)
-            }))
+            }, accessibilityIsSelected: currentAuthorizationTTLDays == value))
         }
         guard let sourceNode = findAutoTerminateReferenceNode?() else {
             return
@@ -955,8 +961,13 @@ public func recentSessionsController(context: AccountContext, activeSessionsCont
     
     let enableQRLogin = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: PreferencesKeys.appConfiguration))
     |> map { view -> Bool in
+        if RGExtrasPolicy.alwaysShowsQRLogin { return true } // RAY: «Вход по QR всегда» (RGExtrasPolicy)
         guard let appConfiguration = view?.get(AppConfiguration.self) else {
             return false
+        }
+        // MARK: Swiftgram
+        if appConfiguration.sgWebSettings.global.qrLogin {
+            return true
         }
         guard let data = appConfiguration.data, let enableQR = data["qr_login_camera"] as? Bool, enableQR else {
             return false
@@ -994,9 +1005,9 @@ public func recentSessionsController(context: AccountContext, activeSessionsCont
         
         if sessionsState.sessions.count > 1 {
             if state.terminatingOtherSessions {
-                rightNavigationButton = ItemListNavigationButton(content: .none, style: .activity, enabled: true, action: {})
+                rightNavigationButton = ItemListNavigationButton(content: .none, style: .activity, enabled: true, staysInRow: true, action: {})
             } else if state.editing {
-                rightNavigationButton = ItemListNavigationButton(content: .icon(.done), style: .bold, enabled: true, action: {
+                rightNavigationButton = ItemListNavigationButton(content: .icon(.done), style: .bold, enabled: true, staysInRow: true, action: {
                     updateState { state in
                         return state.withUpdatedEditing(false)
                     }

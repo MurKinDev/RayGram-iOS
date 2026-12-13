@@ -1,3 +1,4 @@
+import RGStrings
 import Foundation
 import UIKit
 import Display
@@ -142,20 +143,22 @@ public func logoutOptionsController(context: AccountContext, navigationControlle
         |> take(1)
         |> deliverOnMainQueue
         ).start(next: { accountAndPeer, accountsAndPeers in
-            var maximumAvailableAccounts: Int = 3
+            var maximumAvailableAccounts: Int = maximumSwiftgramNumberOfAccounts
             if accountAndPeer?.1.isPremium == true && !context.account.testingEnvironment {
-                maximumAvailableAccounts = 4
+                maximumAvailableAccounts = maximumSwiftgramNumberOfAccounts
             }
             var count: Int = 1
             for (accountContext, peer, _) in accountsAndPeers {
                 if !accountContext.account.testingEnvironment {
                     if peer.isPremium {
-                        maximumAvailableAccounts = 4
+                        maximumAvailableAccounts = maximumSwiftgramNumberOfAccounts
                     }
                     count += 1
                 }
             }
             
+            // RAY: one account limit for every check (RGLimitHooks.accountLimit; RayGram: 100 with and without Premium)
+            maximumAvailableAccounts = RGLimitHooks.maximumNumberOfAccounts(upstream: maximumAvailableAccounts)
             if count >= maximumAvailableAccounts {
                 var replaceImpl: ((ViewController) -> Void)?
                 let controller = PremiumLimitScreen(context: context, subject: .accounts, count: Int32(count), action: {
@@ -168,7 +171,17 @@ public func logoutOptionsController(context: AccountContext, navigationControlle
                 }
                 pushControllerImpl?(controller)
             } else {
-                context.sharedContext.beginNewAuth(testingEnvironment: context.account.testingEnvironment)
+                if count + 1 > maximumSafeNumberOfAccounts {
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    let alertController = textAlertController(context: context, title: presentationData.strings.ChatList_DeleteSavedMessagesConfirmationTitle, text: i18n("Auth.AccountBackupReminder", presentationData.strings.baseLanguageCode), actions: [
+                        TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {
+                            context.sharedContext.beginNewAuth(testingEnvironment: context.account.testingEnvironment)
+                        })
+                    ], dismissOnOutsideTap: false)
+                    presentControllerImpl?(alertController, nil)
+                } else {
+                    context.sharedContext.beginNewAuth(testingEnvironment: context.account.testingEnvironment)
+                }
                 
                 dismissImpl?()
             }

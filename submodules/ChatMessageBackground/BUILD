@@ -12,6 +12,12 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        # RAY: bubble editor (fill opacity) — W2-4
+        "//Raygram/Features/Appearance:RGAppearanceSettings",
+        # RAY: liquid-glass bubbles — the system's glass, Telegram's below iOS 26
+        "//submodules/ComponentFlow:ComponentFlow",
+        "//submodules/Components/ComponentDisplayAdapters:ComponentDisplayAdapters",
+        "//submodules/TelegramUI/Components/GlassBackgroundComponent:GlassBackgroundComponent",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
     	"//submodules/Display:Display",
     	"//submodules/TelegramPresentationData:TelegramPresentationData",
@@ -33,6 +39,10 @@ swift_library(
         ":ChatMessageBackground",
         "//submodules/Display:Display",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
+        "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+        "//submodules/TelegramCore:TelegramCore",
+        "//submodules/TelegramPresentationData:TelegramPresentationData",
+        "//submodules/WallpaperBackgroundNode:WallpaperBackgroundNode",
     ],
 )
 

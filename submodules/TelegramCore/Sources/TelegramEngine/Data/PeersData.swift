@@ -2391,6 +2391,8 @@ public extension TelegramEngine.EngineData.Item {
                 guard let peer = peerViewMainPeer(view) else {
                     return false
                 }
+                // RAY: features may lift copy protection (RGRestrictionHooks.copyProtection)
+                if let value = rgCopyProtectionOverride(.peerData(peer.id)) { return value }
                 if let cachedPeerData = view.cachedData as? CachedUserData {
                     return cachedPeerData.flags.contains(.copyProtectionEnabled)
                 } else if let group = peer as? TelegramGroup {

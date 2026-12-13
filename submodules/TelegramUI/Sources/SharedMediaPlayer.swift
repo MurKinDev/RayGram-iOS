@@ -4,11 +4,13 @@ import SwiftSignalKit
 import TelegramCore
 import TelegramUIPreferences
 import UniversalMediaPlayer
+import AudioFeatureExtraction
 import TelegramAudio
 import AccountContext
 import TelegramUniversalVideoContent
 import DeviceProximity
 import PeerMessagesMediaPlaylist
+import RGFeaturesShared // RAY: «без автовоспроизведения» (voice.disableAutoplay)
 
 private enum SharedMediaPlaybackItem: Equatable {
     case audio(MediaPlayer)
@@ -148,17 +150,27 @@ final class SharedMediaPlayer {
         return self.audioLevelPipe.signal()
     }
     private let audioLevelDisposable = MetaDisposable()
+    /// The item's audio player: its analysis frames are subscribed to on demand only (`audioFeatures`).
+    private let audioPlayerValue = Promise<MediaPlayer?>(nil)
+    var audioFeatures: Signal<[AudioFeatureFrame], NoError> {
+        return self.audioPlayerValue.get()
+        |> mapToSignal { player -> Signal<[AudioFeatureFrame], NoError> in
+            return player?.audioFeatureEvents ?? .never()
+        }
+    }
     
     private var playbackItem: SharedMediaPlaybackItem? {
         didSet {
             if playbackItem != oldValue {
                 switch playbackItem {
                 case let .audio(player):
+                    self.audioPlayerValue.set(.single(player))
                     let audioLevelPipe = self.audioLevelPipe
                     self.audioLevelDisposable.set((player.audioLevelEvents.startStrict(next: { [weak audioLevelPipe] value in
                         audioLevelPipe?.putNext(value)
                     })))
                 default:
+                    self.audioPlayerValue.set(.single(nil))
                     self.audioLevelDisposable.set(nil)
                 }
             }
@@ -258,6 +270,11 @@ final class SharedMediaPlayer {
                                             strongSelf.playbackItem?.seek(0.0)
                                             strongSelf.playbackItem?.play()
                                         default:
+                                            // RAY: stop after a voice message / round video instead of playing the next one (voice.disableAutoplay)
+                                            if strongSelf.type == .voice && RGVoiceRecordingHooks.disablesNextVoiceAutoplay {
+                                                strongSelf.playedToEnd?()
+                                                return
+                                            }
                                             strongSelf.scheduledPlaybackAction = .play
                                             strongSelf.control(.next)
                                     }

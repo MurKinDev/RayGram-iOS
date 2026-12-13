@@ -13,6 +13,7 @@ import ComponentFlow
 import ComponentDisplayAdapters
 import EmojiStatusComponent
 import SettingsUI
+import RGHooks // RAY: the account switch gate (RGAccountsHooks)
 
 extension PeerInfoScreenNode {
     func accountContextMenuItems(context: AccountContext, logout: @escaping () -> Void) -> Signal<[ContextMenuItem], NoError> {
@@ -53,9 +54,11 @@ extension PeerInfoScreenNode {
         })
         if let selectedAccount = selectedAccount {
             let accountContext = self.context.sharedContext.makeTempAccountContext(account: selectedAccount)
-            let chatListController = accountContext.sharedContext.makeChatListController(context: accountContext, location: .chatList(groupId: EngineChatList.Group(.root)), controlsHistoryPreload: false, hideNetworkActivityStatus: true, previewing: true, enableDebugActions: false)
+            let chatListController = accountContext.sharedContext.makeChatListController(context: accountContext, location: .chatList(groupId: EngineChatList.Group(.root)), controlsHistoryPreload: false, hideNetworkActivityStatus: true, previewing: true, enableDebugActions: false, isSideList: false)
                     
-            let contextController = makeContextController(presentationData: self.presentationData, source: .controller(ContextControllerContentSourceImpl(controller: chatListController, sourceNode: node)), items: accountContextMenuItems(context: accountContext, logout: { [weak self] in
+            var rgSource: ContextContentSource = .controller(ContextControllerContentSourceImpl(controller: chatListController, sourceNode: node)) // RAY: upstream's source, moved out of the call below
+            if RGAccountsHooks.hidesPreview(of: id), let controller = self.controller { rgSource = .reference(HeaderContextReferenceContentSource(controller: controller, sourceView: node.view)) } // RAY: no preview of another account's chats before the switch gate (RGAccountsHooks.hidesAccountPreview)
+            let contextController = makeContextController(presentationData: self.presentationData, source: rgSource, items: accountContextMenuItems(context: accountContext, logout: { [weak self] in // RAY: source above
                 self?.logoutAccount(id: id)
             }) |> map { ContextController.Items(content: .list($0)) }, gesture: gesture)
             self.controller?.presentInGlobalOverlay(contextController)
@@ -65,6 +68,8 @@ extension PeerInfoScreenNode {
     }
 
     func switchToAccount(id: AccountRecordId) {
+        // RAY: the switch gate asks before the account list is detached, so a cancelled check leaves the list alive (RGAccountsHooks.switchGate)
+        if RGAccountsHooks.interceptSwitch(to: id, proceed: { [weak self] in self?.accountsAndPeers.set(.never()); self?.context.sharedContext.switchToAccount(id: id, fromSettingsController: nil, withChatListController: nil) }) { return }
         self.accountsAndPeers.set(.never())
         self.context.sharedContext.switchToAccount(id: id, fromSettingsController: nil, withChatListController: nil)
     }
@@ -107,25 +112,9 @@ extension PeerInfoScreenNode {
     }
 }
 
-final class PeerInfoControllerContextReferenceContentSource: ContextReferenceContentSource {
-    let controller: ViewController
-    let sourceView: UIView
-    let insets: UIEdgeInsets
-    let contentInsets: UIEdgeInsets
-    
-    init(controller: ViewController, sourceView: UIView, insets: UIEdgeInsets, contentInsets: UIEdgeInsets = UIEdgeInsets()) {
-        self.controller = controller
-        self.sourceView = sourceView
-        self.insets = insets
-        self.contentInsets = contentInsets
-    }
-    
-    func transitionInfo() -> ContextControllerReferenceViewInfo? {
-        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: UIScreen.main.bounds.inset(by: self.insets), insets: self.contentInsets)
-    }
-}
-
-final class HeaderContextReferenceContentSource: ContextReferenceContentSource {
+/// The menu's anchor when there is no preview to point at (RAY: `RGAccountsHooks.hidesPreview`): the
+/// header itself, not another account's chat list (CLC: `HeaderContextReferenceContentSource`).
+private final class HeaderContextReferenceContentSource: ContextReferenceContentSource {
     private let controller: ViewController
     private let sourceView: UIView
 
@@ -135,7 +124,7 @@ final class HeaderContextReferenceContentSource: ContextReferenceContentSource {
     }
 
     func transitionInfo() -> ContextControllerReferenceViewInfo? {
-        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: UIScreen.main.bounds)
+        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: mainWindowScreenBounds)
     }
 }
 

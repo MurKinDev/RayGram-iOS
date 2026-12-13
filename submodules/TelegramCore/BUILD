@@ -2,16 +2,46 @@ load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 
+sgdeps = [
+    "//Raygram/RGGTranslate:RGGTranslate",
+    "//Raygram/RGSimpleSettings:RGSimpleSettings",
+    "//Raygram/RGWebSettingsScheme:RGWebSettingsScheme",
+    "//Raygram/RGGHSettingsScheme:RGGHSettingsScheme",
+    "//Raygram/RGConfig:RGConfig",
+    "//Raygram/RGLogging:RGLogging",
+]
+
+sgsrc = [
+    "//Raygram/RGIQTP:RGIQTP",
+    # MARK: Swiftgram
+    "//Raygram/RGServerSuggestions:RGServerSuggestions",
+    "//Raygram/RGTranslate:RGTranslate",
+    "//Raygram/RGLocalizationInfoExtension:RGLocalizationInfoExtension",
+    #
+]
+
 swift_library(
     name = "TelegramCore",
     module_name = "TelegramCore",
-    srcs = glob([
-        "Sources/**/*.swift",
-    ]),
+    # Sources/**/SwiftPMGenerated holds the SwiftPM copy of the Lean core's Swift bindings.
+    srcs = sgsrc + glob(
+        ["Sources/**/*.swift"],
+        exclude = ["Sources/**/SwiftPMGenerated/**"],
+    ) + [
+        "//submodules/TelegramCore/SyncCore:SyncCoreBindingsSwift",
+        # RAY: RGCore bridge and feature extension points compiled into TelegramCore.
+        "//Raygram/RGCore:TelegramCoreBridgeSources",
+        "//Raygram/RGHooks:TelegramCoreHookSources",
+        # RAY: TelegramCore points of the Swiftgram-parity features (W5-SG)
+        "//Raygram/Features/Extras:TelegramCoreSources",
+    ],
     copts = [
         "-warnings-as-errors",
+        "-DTELEGRAM_NEWS_FEED_API",
+        "-DTELEGRAM_BOT_PROFILE_WIDGET_API",
     ],
-    deps = [
+    deps = sgdeps + [
+        "//submodules/TelegramCore/SyncCore:LeanSyncCoreC",
         "//submodules/TelegramApi:TelegramApi",
         "//submodules/MtProtoKit:MtProtoKit",
         "//submodules/MediaPreuploadRegistry:MediaPreuploadRegistry",
@@ -30,6 +60,8 @@ swift_library(
         "//submodules/TelegramCore/FlatBuffers",
         "//submodules/TelegramCore/FlatSerialization",
         "//submodules/MurMurHash32",
+        # RAY: RayGram core (settings, hook points)
+        "//Raygram/RGCore:RGCore",
     ],
     visibility = [
         "//visibility:public",
@@ -41,14 +73,25 @@ swift_library(
     testonly = True,
     srcs = glob([
         "Tests/**/*.swift",
-    ]),
+    ]) + ["//submodules/TelegramCore/SyncCore:SyncModelBindingsSwift"],
+    copts = [
+        "-DTELEGRAM_NEWS_FEED_API",
+        "-DTELEGRAM_BOT_PROFILE_WIDGET_API",
+    ],
     deps = [
         ":TelegramCore",
+        # The Lean model server (SyncCore/Model/), for ServerModelDifferentialTests.
+        "//submodules/TelegramCore/SyncCore:LeanSyncCoreC",
+        "//submodules/TelegramCore/SyncCore:LeanSyncModelC",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/TelegramApi:TelegramApi",
+        "//submodules/Utils/RangeSet:RangeSet",
         "//submodules/MtProtoKit:MtProtoKit",
         "//submodules/Postbox:Postbox",
         "//submodules/WebProxyTransport:WebProxyTransport",
+        # InstantPageButtonLinkStyleTests round-trips through the flatc-generated TelegramCore_* types.
+        "//submodules/TelegramCore/FlatBuffers",
+        "//submodules/TelegramCore/FlatSerialization",
     ],
 )
 
@@ -58,8 +101,11 @@ ios_test_runner(
     os_version = "26.5",
 )
 
+# With the truth sessions' outbox steps on (M6b) the suites run about 13 minutes (old path) and over 15 (core path:
+# TruthFlipTests' 200 default seeds alone take 9), past a long test's 900 s: eternal (3600 s).
 ios_unit_test(
     name = "TelegramCoreTests",
+    timeout = "eternal",
     minimum_os_version = "15.0",
     runner = ":TelegramCoreTestRunner",
     deps = [
@@ -67,5 +113,21 @@ ios_unit_test(
     ],
     visibility = [
         "//visibility:public",
+    ],
+)
+
+# The same tests with every AccountStateManager on the Lean sync core's path (`useLeanSyncCore`, read from
+# LEAN_SYNC_CORE by StateSyncFixture and the tests that build a manager themselves; LeanSyncCoreHostTests run only
+# here). docs/superpowers/plans/2026-10-27-lean-sync-core-m2a/run-core-tests.sh runs it by class.
+ios_unit_test(
+    name = "TelegramCoreTestsLeanSyncCore",
+    timeout = "eternal",
+    minimum_os_version = "15.0",
+    runner = ":TelegramCoreTestRunner",
+    env = {
+        "LEAN_SYNC_CORE": "1",
+    },
+    deps = [
+        ":TelegramCoreTestsLib",
     ],
 )

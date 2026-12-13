@@ -9,6 +9,8 @@ import Emoji
 import UniversalMediaPlayer
 import ChatMessageInteractiveMediaNode
 import ChatMessageAnimatedStickerItemNode
+import TelegramUniversalVideoContent
+import RGFeaturesShared // RAY: RayGram message settings (W2-3)
 
 private final class PrefetchMediaContext {
     let fetchDisposable = MetaDisposable()
@@ -76,7 +78,7 @@ private final class PrefetchManagerInnerImpl {
                     for emoji in popularEmoji {
                         if let sticker = animatedEmojiStickers[emoji] {
                             let stickerFile = sticker.file._parse()
-                            if let _ = account.postbox.mediaBox.completedResourcePath(stickerFile.resource) {
+                            if let _ = TelegramEngine(account: account).resources.completedResourcePath(id: EngineMediaResource.Id(stickerFile.resource.id)) {
                             } else {
                                 stickerItems.append(.animatedEmojiSticker(stickerFile))
                             }
@@ -142,14 +144,18 @@ private final class PrefetchManagerInnerImpl {
                     
                     if let telegramImage = mediaItem.media.media as? TelegramMediaImage {
                         mediaResource = (largestRepresentationForPhoto(telegramImage)?.resource).flatMap(EngineMediaResource.init)
-                        if shouldDownloadMediaAutomatically(settings: automaticDownloadSettings, peerType: peerType, networkType: networkType, authorPeerId: nil, contactsPeerIds: [], media: telegramImage) {
+                        if shouldDownloadMediaAutomatically(settings: automaticDownloadSettings, peerType: peerType, networkType: networkType, authorPeerId: nil, contactsPeerIds: [], media: .image(telegramImage)) {
                             automaticDownload = .full
                         }
                     } else if let telegramFile = mediaItem.media.media as? TelegramMediaFile {
                         mediaResource = EngineMediaResource(telegramFile.resource)
-                        if shouldDownloadMediaAutomatically(settings: automaticDownloadSettings, peerType: peerType, networkType: networkType, authorPeerId: nil, contactsPeerIds: [], media: telegramFile) {
+                        // An adaptive (HLS) video plays from its quality files, never from the original: prefetching the original
+                        // (its first seconds, or all of it) only costs data. The bubble preloads the HLS preload quality when it is
+                        // shown.
+                        if NativeVideoContent.isHLSVideo(file: telegramFile) {
+                        } else if shouldDownloadMediaAutomatically(settings: automaticDownloadSettings, peerType: peerType, networkType: networkType, authorPeerId: nil, contactsPeerIds: [], media: .file(telegramFile)) {
                             automaticDownload = .full
-                        } else if shouldPredownloadMedia(settings: automaticDownloadSettings, peerType: peerType, networkType: networkType, media: telegramFile) {
+                        } else if shouldPredownloadMedia(settings: automaticDownloadSettings, peerType: peerType, networkType: networkType, media: .file(telegramFile)) {
                             automaticDownload = .prefetch
                         }
                     }
@@ -199,7 +205,7 @@ private final class PrefetchManagerInnerImpl {
                     var automaticDownload: InteractiveMediaNodeAutodownloadMode = .none
                     let peerType = MediaAutoDownloadPeerType.contact
                     
-                    if shouldDownloadMediaAutomatically(settings: automaticDownloadSettings, peerType: peerType, networkType: networkType, authorPeerId: nil, contactsPeerIds: [], media: media) {
+                    if shouldDownloadMediaAutomatically(settings: automaticDownloadSettings, peerType: peerType, networkType: networkType, authorPeerId: nil, contactsPeerIds: [], media: .file(media)) {
                         automaticDownload = .full
                     }
                 
@@ -240,6 +246,8 @@ private final class PrefetchManagerInnerImpl {
     }
     
     fileprivate func prepareNextGreetingSticker() {
+        // RAY: nothing is preloaded while greeting stickers are hidden (RGMessagesPolicy.hidesGreetingSticker)
+        if RGMessagesPolicy.hidesGreetingSticker { self.preloadedGreetingStickerPromise.set(.single(nil)); return }
         let account = self.account
         let engine = self.engine
         self.preloadedGreetingStickerPromise.set(.single(nil)

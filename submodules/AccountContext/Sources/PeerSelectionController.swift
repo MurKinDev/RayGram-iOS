@@ -35,7 +35,15 @@ public struct ChatListNodePeersFilter: OptionSet {
     public static let excludeUsers = ChatListNodePeersFilter(rawValue: 1 << 15)
     public static let excludeBots = ChatListNodePeersFilter(rawValue: 1 << 16)
     public static let includeCommunities = ChatListNodePeersFilter(rawValue: 1 << 17)
-    
+    /// A search of one chat's threads and messages (the chat side list): nothing global, no other chats.
+    public static let onlyLocationResults = ChatListNodePeersFilter(rawValue: 1 << 18)
+    /// Search results say more about each chat (the forward picker): a user's presence, a group's or channel's
+    /// username and member count, and the part of the title that the query matched.
+    public static let displaySearchPeerDetails = ChatListNodePeersFilter(rawValue: 1 << 19)
+    /// The chat list draws its chats as the main chat list does, with their last message, date and unread badge
+    /// (the forward picker; its topic lists keep their rows).
+    public static let displayChatListRows = ChatListNodePeersFilter(rawValue: 1 << 20)
+
     public static let includeSelf = ChatListNodePeersFilter(rawValue: 1 << 7)
 }
 
@@ -69,6 +77,7 @@ public final class CommunityPeerSelectionOptions {
 
 public final class PeerSelectionControllerParams {
     public let context: AccountContext
+    public let forceHideNames: Bool
     public let updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?
     public let filter: ChatListNodePeersFilter
     public let requestPeerType: [ReplyMarkupButtonRequestPeerType]?
@@ -91,10 +100,16 @@ public final class PeerSelectionControllerParams {
     public let immediatelySwitchToContacts: Bool
     public let immediatelyActivateMultipleSelection: Bool
     public let suggestedPeers: [EnginePeer]
+    /// A channel offered first, under its own "Direct Messages" header: choosing it selects `monoforum`, the
+    /// channel's direct-messages chat.
+    public let channelDirectMessages: (channel: EnginePeer, monoforum: EnginePeer)?
     public let excludedPeerIds: Set<EnginePeer.Id>
+    /// RAY: «Переслать без автора» opens the picker with «Скрыть имя отправителя» already chosen.
+    public let rgHidesSenderNames: Bool
     
     public init(
         context: AccountContext,
+        forceHideNames: Bool = false,
         updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil,
         filter: ChatListNodePeersFilter = [.onlyWriteable],
         requestPeerType: [ReplyMarkupButtonRequestPeerType]? = nil,
@@ -117,9 +132,12 @@ public final class PeerSelectionControllerParams {
         immediatelySwitchToContacts: Bool = false,
         immediatelyActivateMultipleSelection: Bool = false,
         suggestedPeers: [EnginePeer] = [],
-        excludedPeerIds: Set<EnginePeer.Id> = []
+        channelDirectMessages: (channel: EnginePeer, monoforum: EnginePeer)? = nil,
+        excludedPeerIds: Set<EnginePeer.Id> = [],
+        rgHidesSenderNames: Bool = false
     ) {
         self.context = context
+        self.forceHideNames = forceHideNames
         self.updatedPresentationData = updatedPresentationData
         self.filter = filter
         self.requestPeerType = requestPeerType
@@ -142,7 +160,9 @@ public final class PeerSelectionControllerParams {
         self.immediatelySwitchToContacts = immediatelySwitchToContacts
         self.immediatelyActivateMultipleSelection = immediatelyActivateMultipleSelection
         self.suggestedPeers = suggestedPeers
+        self.channelDirectMessages = channelDirectMessages
         self.excludedPeerIds = excludedPeerIds
+        self.rgHidesSenderNames = rgHidesSenderNames
     }
 }
 

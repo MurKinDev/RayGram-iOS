@@ -4,6 +4,7 @@ import Display
 import TelegramCore
 import TelegramPresentationData
 import TelegramStringFormatting
+import RGFeaturesShared // RAY: Swiftgram-parity settings (W5-SG)
 
 private enum NotificationMuteOption {
     case `default`
@@ -42,12 +43,18 @@ public func notificationMuteSettingsController(presentationData: PresentationDat
         updateSettings(muteInterval)
     }
     
-    let options: [NotificationMuteOption] = [
+    // MARK: Swiftgram
+    var options: [NotificationMuteOption] = [ // RAY: var — the extra buttons are inserted below
         .enable,
         .interval(1 * 60 * 60),
+        .interval(4 * 60 * 60),
+        .interval(8 * 60 * 60),
+        .interval(1 * 24 * 60 * 60),
         .interval(2 * 24 * 60 * 60),
         .disable
     ]
+    // RAY: «Больше вариантов отключения»: 4 h, 8 h, 1 day between 1 h and 2 days (RGExtrasPolicy.extraMuteIntervals)
+    options.insert(contentsOf: RGExtrasPolicy.extraMuteIntervals.map { NotificationMuteOption.interval($0) }, at: 2)
     var items: [ActionSheetItem] = []
     for option in options {
         let item: ActionSheetButtonItem

@@ -1,3 +1,17 @@
+// MARK: Swiftgram
+import StoreKit
+import RGIAP
+import RGAPI
+import RGDeviceToken
+import RGAPIToken
+
+import RGActionRequestHandlerSanitizer
+import RGGHSettings
+import RGAPIWebSettings
+import RGLogging
+import RGStrings
+import RGSimpleSettings
+//
 import UIKit
 import SwiftSignalKit
 import Display
@@ -15,6 +29,7 @@ import BuildConfig
 import BuildConfigExtra
 import DeviceCheck
 import AccountContext
+import ChatInputDictation
 import OverlayStatusController
 import UndoUI
 import LegacyUI
@@ -30,6 +45,8 @@ import AccountUtils
 import CoreSpotlight
 import TelegramAudio
 import DebugSettingsUI
+import MessageWidget
+import CrashReporting
 import BackgroundTasks
 import UIKitRuntimeUtils
 import StoreKit
@@ -42,8 +59,9 @@ import TelegramUIDeclareEncodables
 import ContextMenuScreen
 import MetalEngine
 import RecaptchaEnterprise
-import NavigationBarImpl
-import ScreenCaptureDetection
+import NavigationBarNode
+import NavigationBarComponent
+import NavigationExpansionTransition
 import ContextUI
 import ContextControllerImpl
 import ProxyServerPreviewScreen
@@ -52,15 +70,14 @@ import WalletSendScreen
 import PasscodeCore
 import LiquidGlassShapes
 import MTProtoRustEngine
+import ChatControllerInteraction
+import ChatMediaSend
 
 #if DEBUG
 import AlertComponent
 #endif
 
-#if canImport(AppCenter)
-import AppCenter
-import AppCenterCrashes
-#endif
+import RGHooks // RAY: launch and lifecycle points
 
 private let handleVoipNotifications = false
 
@@ -178,18 +195,6 @@ private func legacyDocumentsPath() -> String {
     return NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true)[0] + "/legacy"
 }
 
-protocol SupportedStartCallIntent {
-    @available(iOS 10.0, *)
-    var contacts: [INPerson]? { get }
-}
-
-extension INStartCallIntent: SupportedStartCallIntent {}
-
-protocol SupportedStartVideoCallIntent {
-    @available(iOS 10.0, *)
-    var contacts: [INPerson]? { get }
-}
-
 private enum QueuedWakeup: Int32 {
     case call
     case backgroundLocation
@@ -247,6 +252,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var dataImportSplash: LegacyDataImportSplash?
     private var memoryUsageOverlayView: UILabel?
     
+    private let crashReportPromptDisposable = MetaDisposable()
     private var buildConfig: BuildConfig?
     let episodeId = arc4random()
     
@@ -254,6 +260,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var isInForegroundValue = false
     private let isActivePromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     private var isActiveValue = false
+    private let chatReadHold = ApplicationChatReadHold()
     let hasActiveAudioSession = Promise<Bool>(false)
     
     private let sharedContextPromise = Promise<SharedApplicationContext>()
@@ -273,6 +280,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     
     private let openNotificationSettingsWhenReadyDisposable = MetaDisposable()
     private let openChatWhenReadyDisposable = MetaDisposable()
+    private var openChatWhenReadyChatReadHold: NotificationOpenChatReadHold?
     private let openUrlWhenReadyDisposable = MetaDisposable()
     
     private let badgeDisposable = MetaDisposable()
@@ -350,6 +358,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         precondition(!testIsLaunched)
         testIsLaunched = true
+        NSLog("[SG.Launch] didFinishLaunching") // MARK: Swiftgram
+        CrashReportCollector.shared.start()
+        // Before any account asks for the speech model list: the library's version and this build.
+        ChatInputDictationModels.registerClient()
         
         let _ = voipTokenPromise.get().start(next: { token in
             self.voipDeviceToken.set(.single(token))
@@ -360,14 +372,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         
         let launchStartTime = CFAbsoluteTimeGetCurrent()
         
-        ScreenCaptureDetectionManager.isDetectionSuppressed = {
-            return RayGramSettings.antiScreenshot
-        }
-        
-        RayGramFontManager.shared.registerAllImportedFonts()
-        
         defaultNavigationBarImpl = { presentationData in
-            return NavigationBarImpl(presentationData: presentationData)
+            return NavigationBarNode(presentationData: presentationData)
+        }
+        defaultNavigationBarTransitionRenderer = { bottom, top in
+            return makeNavigationBarTransitionRenderer(bottom: bottom, top: top)
+        }
+        defaultNavigationExpansionRenderer = { source, destination, operation in
+            return NavigationExpansionRendererImpl.make(source: source, destination: destination, operation: operation)
         }
         makeContextControllerImpl = { context, presentationData, configuration, recognizer, gesture, workaroundUseLegacyImplementation, disableScreenshots, hideReactionPanelTail in
             return ContextControllerImpl(
@@ -446,6 +458,21 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         self.window = window
         self.nativeWindow = window
+        // MARK: Swiftgram
+        NSLog("[SG.Launch] Window created; checking recovery settings")
+        let sgPresentRecovery: SGResetPresenter = { [weak window] controller, completion in
+            window?.rootViewController?.present(controller, animated: false, completion: completion)
+        }
+        if sgHardReset(present: sgPresentRecovery, beforePresent: { self.window?.makeKeyAndVisible() }) {
+            return true
+        }
+        if sgDBResetIfNeeded(present: sgPresentRecovery, beforePresent: { self.window?.makeKeyAndVisible() }) {
+            return true
+        }
+        NSLog("[SG.Launch] Starting crash collector")
+        CrashReportCollector.shared.start()
+        NSLog("[SG.Launch] Starting normal initialization")
+        //
         
         hostView.containerView.layer.addSublayer(MetalEngine.shared.rootLayer)
         // On the first start after an update, compile the pipelines that would otherwise stall their first use.
@@ -566,10 +593,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         
         let baseAppBundleId = Bundle.main.bundleIdentifier!
         let appGroupName = "group.\(baseAppBundleId)"
-        try? PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
-            BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
-        })
+        NSLog("[SG.Launch] Configuring passcode environment") // MARK: Swiftgram
+        do {
+            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
+                BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
+            })
+        } catch {
+            NSLog("[SG.Launch] Passcode environment configuration failed")
+        }
+        NSLog("[SG.Launch] Resolving app-group container") // MARK: Swiftgram
         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+        NSLog("[SG.Launch] App-group container resolved: \(maybeAppGroupUrl != nil)") // MARK: Swiftgram
         
         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
         self.buildConfig = buildConfig
@@ -701,6 +735,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             try? FileManager.default.createDirectory(at: fallbackGroup, withIntermediateDirectories: true)
             appGroupUrl = fallbackGroup
         }
+        // RAY: RayGram core and feature modules, before the AccountManager and the accounts (FOUNDATION_SPEC §2)
+        rgApplicationDidLaunch(appGroupPath: appGroupUrl.path)
         
         var isDebugConfiguration = false
         #if DEBUG
@@ -727,9 +763,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         } else {
             rootPath = rootPathForBasePath(appGroupUrl.path)
         }
+        let _ = try? FileManager.default.createDirectory(atPath: rootPath, withIntermediateDirectories: true, attributes: nil)
+        NSLog("[SG.Launch] Data root resolved; starting app-group upgrades") // MARK: Swiftgram
         if !isUITest {
             performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)
         }
+        NSLog("[SG.Launch] App-group upgrades complete; initializing encryption and temporary storage") // MARK: Swiftgram
         
         let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
         let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
@@ -760,11 +799,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             writeAbilityTestSuccess = false
         }
         
+        // MARK: Swiftgram
+        let sgFreeBytes = (try? FileManager.default.attributesOfFileSystem(forPath: appGroupUrl.path)[.systemFreeSize]) as? NSNumber
+        NSLog("[SG.Launch] Storage write test: \(writeAbilityTestSuccess); free bytes: \(sgFreeBytes?.int64Value ?? -1)")
+        //
         if !writeAbilityTestSuccess {
             let alertController = UIAlertController(title: nil, message: "The device does not have sufficient free space.", preferredStyle: .alert)
             alertController.addAction(UIAlertAction(title: "OK", style: .default, handler: { _ in
                 preconditionFailure()
             }))
+            self.window?.makeKeyAndVisible() // MARK: Swiftgram
             self.mainWindow?.presentNative(alertController)
             
             return true
@@ -784,10 +828,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let logsPath = rootPath + "/logs/app-logs"
         let _ = try? FileManager.default.createDirectory(atPath: logsPath, withIntermediateDirectories: true, attributes: nil)
         Logger.setSharedLogger(Logger(rootPath: rootPath, basePath: logsPath))
+        LoginDiagnostics.shared.configure(rootPath: rootPath, appVersion: appVersion, buildVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+        LoginDiagnostics.shared.record(.appStarted)
 
         setManagedAudioSessionLogger({ s in
             Logger.shared.log("ManagedAudioSession", s)
             Logger.shared.shortLog("ManagedAudioSession", s)
+        })
+        setKeyboardFrameLogger({ f in
+            Logger.shared.log("Keyboard", f())
         })
         
         if let contents = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: rootPath + "/accounts-metadata"), includingPropertiesForKeys: nil, options: [.skipsSubdirectoryDescendants]) {
@@ -816,7 +865,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }, currentHorizontalClassGetter: {
             return UIUserInterfaceSizeClass.compact
         }, documentsPath: legacyDocumentsPath(), currentApplicationBounds: {
-            return UIScreen.main.bounds
+            return mainWindowScreenBounds
         }, canOpenUrl: { url in
             return UIApplication.shared.canOpenURL(url)
         }, openUrl: { url in
@@ -1020,6 +1069,32 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 icons.append(PresentationAppIcon(name: "PremiumTurbo", imageName: "PremiumTurbo", isPremium: true))
                 icons.append(PresentationAppIcon(name: "PremiumBlack", imageName: "PremiumBlack", isPremium: true))
                 
+                
+                // MARK: Swiftgram
+                icons = [
+                    PresentationAppIcon(name: "SGDefault", imageName: "SGDefault", isDefault: true),
+                    PresentationAppIcon(name: "SGBlack", imageName: "SGBlack"),
+                    PresentationAppIcon(name: "SGLegacy", imageName: "SGLegacy"),
+                    PresentationAppIcon(name: "SGInverted", imageName: "SGInverted"),
+                    PresentationAppIcon(name: "SGWhite", imageName: "SGWhite"),
+                    PresentationAppIcon(name: "SGNight", imageName: "SGNight"),
+                    PresentationAppIcon(name: "SGSky", imageName: "SGSky"),
+                    PresentationAppIcon(name: "SGTitanium", imageName: "SGTitanium"),
+                    PresentationAppIcon(name: "SGPro", imageName: "SGPro"),
+                    PresentationAppIcon(name: "SGDay", imageName: "SGDay"),
+                    PresentationAppIcon(name: "SGGold", imageName: "SGGold"),
+                    SGSimpleSettings.shared.duckyAppIconAvailable ? PresentationAppIcon(name: "SGDucky", imageName: "SGDucky") : PresentationAppIcon(name: "", imageName: ""), // Empty
+                    PresentationAppIcon(name: "SGNeon", imageName: "SGNeon"),
+                    PresentationAppIcon(name: "SGNeonBlue", imageName: "SGNeonBlue"),
+                    PresentationAppIcon(name: "SGGlass", imageName: "SGGlass"),
+                    PresentationAppIcon(name: "SGSparkling", imageName: "SGSparkling"),
+                ]
+
+                if Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" {
+                    icons.append(PresentationAppIcon(name: "SGBeta", imageName: "SGBeta"))
+                }
+                //
+                
                 return icons
             } else {
                 return []
@@ -1061,12 +1136,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 UIDevice.current.setValue(value, forKey: "orientation")
                 UINavigationController.attemptRotationToDeviceOrientation()
             }
-        })
+        }, chatReadsHeld: self.chatReadHold.isHeld)
         
+        NSLog("[SG.Launch] Scheduling account-manager initialization") // MARK: Swiftgram
         let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: false, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, resetLocalSecrets: {
             try resetWalletLocalSecrets()
         })
         self.accountManager = accountManager
+        // RAY: RayGram's own requests follow the user's SOCKS5 proxy (RGNetwork, W1-1 bridge)
+        rgCoreAttachProxySettings(accountManager: accountManager)
 
         telegramUIDeclareEncodables()
         initializeAccountManagement()
@@ -1113,7 +1191,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.pushRegistry = pushRegistry
         pushRegistry.delegate = self
 
+        NSLog("[SG.Launch] Waiting for initial account records (synchronous)") // MARK: Swiftgram
         self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())
+        NSLog("[SG.Launch] Initial account records loaded") // MARK: Swiftgram
         let _ = (accountManager.accountRecords()
         |> deliverOnMainQueue).start(next: { view in
             self.accountManagerState = extractAccountManagerState(records: view)
@@ -1132,6 +1212,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         |> deliverOnMainQueue
         |> mapToSignal { [self] accountManager, initialPresentationDataAndSettings -> Signal<(SharedApplicationContext, LoggingSettings), NoError> in
+            NSLog("[SG.Launch] Initial presentation settings loaded") // MARK: Swiftgram
             self.mainWindow?.hostView.containerView.backgroundColor =  initialPresentationDataAndSettings.presentationData.theme.chatList.backgroundColor
             
             let legacyBasePath = appGroupUrl.path
@@ -1163,12 +1244,67 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     }
                 }
             }, appDelegate: self, testingEnvironment: isUITest)
+            navigationBarOverflowMenuPresenter = { [weak sharedContext] sourceView, items in
+                guard let sharedContext, let mainWindow = sharedContext.mainWindow else {
+                    return
+                }
+                let presentationData = sharedContext.currentPresentationData.with { $0 }
+                let menuItems: [ContextMenuItem] = items.map { item in
+                    return .action(ContextMenuActionItem(text: item.title, icon: { theme in
+                        guard let image = item.image ?? item.iconName.flatMap({ UIImage(bundleImageName: $0) }) else {
+                            return nil
+                        }
+                        return generateScaledImage(image: generateTintedImage(image: image, color: theme.contextMenu.primaryColor), size: CGSize(width: 24.0, height: 24.0), opaque: false)
+                    }, action: { _, f in
+                        f(.default)
+                        item.action(sourceView)
+                    }))
+                }
+                let contextController = makeContextController(presentationData: presentationData, source: .reference(NavigationBarOverflowMenuReferenceSource(sourceView: sourceView)), items: .single(ContextController.Items(content: .list(menuItems))), gesture: nil)
+                mainWindow.presentInGlobalOverlay(contextController)
+            }
             
             presentationDataPromise.set(sharedContext.presentationData)
             #if targetEnvironment(simulator)
             if CommandLine.arguments.contains("--context-menu-morph-gallery") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
                     self?.mainWindow.present(ContextMenuMorphDebugController(), on: .root)
+                }
+            }
+            #endif
+            #if DEBUG
+            // The message widget runtime extension's self-test (Debug Settings ▸ "Widget extension self-test"), run at
+            // launch and printed, for a check from the command line: `simctl launch --console-pty … -widget-extension-self-test`.
+            if CommandLine.arguments.contains("-widget-extension-self-test"), #available(iOS 26.0, *) {
+                Task {
+                    let text = await widgetExtensionDebugSelfTest()
+                    print("widget extension self-test (app pid \(ProcessInfo.processInfo.processIdentifier)): \(text)")
+                }
+            }
+            // The extension's release check (M8): every widget document under Documents/widget-corpus (copied in with
+            // `devicectl device copy to --domain-type appDataContainer`) through the runtime extension, then the budget and
+            // (on a device) the tag-fault control; each outcome and the report printed (`devicectl device process launch
+            // --console … -- -widget-extension-release-check`) and the report written to Documents/widget-release-check.json.
+            if CommandLine.arguments.contains("-widget-extension-release-check"), #available(iOS 26.0, *) {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let documentsUrl = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                    let reportUrl = documentsUrl.appendingPathComponent("widget-release-check.json")
+                    try? FileManager.default.removeItem(at: reportUrl)
+                    let found = MessageWidgetExtensionReleaseCheck.documents(in: documentsUrl.appendingPathComponent("widget-corpus", isDirectory: true))
+                    print("widget extension release check: \(found.documents.count) documents, \(found.unreadable.count) unreadable")
+                    var options = MessageWidgetExtensionReleaseCheck.Options()
+                    #if !targetEnvironment(simulator)
+                    options.tagFaultControl = true
+                    #endif
+                    let report = MessageWidgetExtensionReleaseCheck.runInTheExtension(documents: found.documents, unreadable: found.unreadable, options: options, log: { line in
+                        print("widget extension release check: \(line)")
+                    })
+                    let encoder = JSONEncoder()
+                    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                    if let data = try? encoder.encode(report) {
+                        try? data.write(to: reportUrl)
+                        print("widget extension release check report (\(report.passed ? "passed" : "FAILED")): \(String(decoding: data, as: UTF8.self))")
+                    }
                 }
             }
             #endif
@@ -1235,6 +1371,20 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }
             }
             
+            // The connection waits for the wakeup manager's `.always`, which waited for every account to be published.
+            // On a cold start with several accounts the primary is handed to the chat list first
+            // (`launchPrimaryAccountContext`): from then on it keeps its connection, so its first getDifference goes out
+            // before the other accounts have opened (launch sync time, Part 1). Once every account is published the
+            // wakeup manager sees the published list, as before.
+            let publishedWakeupAccounts: Signal<(primary: Account?, accounts: [(AccountRecordId, Account)]), NoError> = sharedContext.activeAccountContexts
+            |> map { ($0.0?.account, $0.1.map { ($0.0, $0.1.account) }) }
+            let launchPrimaryWakeupAccounts: Signal<(primary: Account?, accounts: [(AccountRecordId, Account)]), NoError> = sharedContext.launchPrimaryAccountContext
+            |> mapToSignal { context -> Signal<(primary: Account?, accounts: [(AccountRecordId, Account)]), NoError> in
+                guard let account = context?.account else {
+                    return .complete()
+                }
+                return .single((account, [(account.id, account)]))
+            }
             let wakeupManager = SharedWakeupManager(beginBackgroundTask: { name, expiration in
                 let id = application.beginBackgroundTask(withName: name, expirationHandler: expiration)
                 Logger.shared.log("App \(self.episodeId)", "Begin background task \(name): \(id)")
@@ -1246,12 +1396,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 application.endBackgroundTask(id)
             }, backgroundTimeRemaining: { application.backgroundTimeRemaining }, acquireIdleExtension: {
                 return applicationBindings.pushIdleTimerExtension()
-            }, activeAccounts: sharedContext.activeAccountContexts |> map { ($0.0?.account, $0.1.map { ($0.0, $0.1.account) }) }, liveLocationPolling: liveLocationPolling, watchTasks: .single(nil), inForeground: applicationBindings.applicationInForeground, hasActiveAudioSession: self.hasActiveAudioSession.get(), notificationManager: notificationManager, mediaManager: sharedContext.mediaManager, callManager: sharedContext.callManager, accountUserInterfaceInUse: { id in
+            }, activeAccounts: earlyValuesUntilPublished(early: launchPrimaryWakeupAccounts, published: publishedWakeupAccounts), liveLocationPolling: liveLocationPolling, watchTasks: .single(nil), inForeground: applicationBindings.applicationInForeground, hasActiveAudioSession: self.hasActiveAudioSession.get(), notificationManager: notificationManager, mediaManager: sharedContext.mediaManager, callManager: sharedContext.callManager, accountUserInterfaceInUse: { id in
                 return sharedContext.accountUserInterfaceInUse(id)
             }, presentationData: {
                 return sharedContext.currentPresentationData.with({ $0 })
             })
             let sharedApplicationContext = SharedApplicationContext(sharedContext: sharedContext, notificationManager: notificationManager, wakeupManager: wakeupManager)
+            // The dictation's speech models follow the accounts' stored lists (messages.getTranscriptionModels).
+            ChatInputDictationModels.bind(sharedContext: sharedContext)
+            #if DEBUG
+            ChatInputDictationModels.runBenchmarkIfAsked()
+            #endif
             sharedApplicationContext.sharedContext.mediaManager.overlayMediaManager.attachOverlayMediaController(sharedApplicationContext.overlayMediaController)
             
             return accountManager.transaction { transaction -> (SharedApplicationContext, LoggingSettings) in
@@ -1263,17 +1418,67 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             Logger.shared.logToFile = loggingSettings.logToFile
             Logger.shared.logToConsole = loggingSettings.logToConsole
             Logger.shared.redactSensitiveData = loggingSettings.redactSensitiveData
-            
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["TG_LOG_TO_CONSOLE"] == "1" {
+                // Launched by a developer tool that reads stdout (`xcrun devicectl device process launch
+                // --console`): the log files are in the app group container, which device tools cannot read.
+                // Line-buffered, so lines arrive as they are written.
+                setvbuf(stdout, nil, _IOLBF, 0)
+                Logger.shared.logToConsole = true
+            }
+            #endif
+
             return .single(sharedApplicationContext)
         })
-            
+
+        let _ = (self.sharedContextPromise.get()
+        |> take(1)
+        |> delay(30.0, queue: Queue.concurrentBackgroundQueue())
+        |> mapToSignal { sharedApplicationContext -> Signal<Int64, NoError> in
+            return sharedApplicationContext.sharedContext.activeAccountContexts
+            |> take(1)
+            |> deliverOn(Queue.concurrentBackgroundQueue())
+            |> mapToSignal { _, accountContexts, _ -> Signal<Int64, NoError> in
+                for (_, accountContext, _) in accountContexts {
+                    cleanupGroupCallLogs(account: accountContext.account)
+                }
+                return chatMediaSendRemoveStaleConvertedMedia(engines: accountContexts.map { $0.1.engine })
+            }
+        }).startStandalone(next: { removedSize in
+            if removedSize != 0 {
+                Logger.shared.log("App", "Removed \(removedSize) bytes of stale converted media")
+            }
+        })
+
         self.context.set(self.sharedContextPromise.get()
         |> deliverOnMainQueue
         |> mapToSignal { sharedApplicationContext -> Signal<AuthorizedApplicationContext?, NoError> in
-            return sharedApplicationContext.sharedContext.activeAccountContexts
+            // Read while the accounts are still opening, so that the primary account's context is not followed by a
+            // transaction on the account manager's queue and another hop to the main queue before the root is made.
+            let callListSettings = Promise<CallListSettings>()
+            callListSettings.set(sharedApplicationContext.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.callListSettings])
+            |> map { sharedData -> CallListSettings in
+                return sharedData.entries[ApplicationSpecificSharedDataKeys.callListSettings]?.get(CallListSettings.self) ?? .defaultSettings
+            })
+
+            // On a cold start with several accounts the primary one arrives before the others are open
+            // (`launchPrimaryAccountContext`); `activeAccountContexts` later carries the same context object.
+            let launchPrimary = sharedApplicationContext.sharedContext.launchPrimaryAccountContext
+            let activePrimary = sharedApplicationContext.sharedContext.activeAccountContexts
             |> map { primary, _, _ -> AccountContext? in
                 return primary
             }
+            return Signal<AccountContext?, NoError> { subscriber in
+                let disposables = DisposableSet()
+                disposables.add(launchPrimary.start(next: { value in
+                    subscriber.putNext(value)
+                }))
+                disposables.add(activePrimary.start(next: { value in
+                    subscriber.putNext(value)
+                }))
+                return disposables
+            }
+            |> deliverOnMainQueue
             |> distinctUntilChanged(isEqual: { lhs, rhs in
                 if lhs !== rhs {
                     return false
@@ -1281,21 +1486,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 return true
             })
             |> mapToSignal { context -> Signal<(AccountContext, CallListSettings)?, NoError> in
-                return sharedApplicationContext.sharedContext.accountManager.transaction { transaction -> CallListSettings? in
-                    return transaction.getSharedData(ApplicationSpecificSharedDataKeys.callListSettings)?.get(CallListSettings.self)
-                }
-                |> reduceLeft(value: nil) { current, updated -> CallListSettings? in
-                    var result: CallListSettings?
-                    if let updated = updated {
-                        result = updated
-                    } else if let current = current {
-                        result = current
-                    }
-                    return result
-                }
+                return callListSettings.get()
+                |> take(1)
                 |> map { callListSettings -> (AccountContext, CallListSettings)? in
                     if let context = context {
-                        return (context, callListSettings ?? .defaultSettings)
+                        return (context, callListSettings)
                     } else {
                         return nil
                     }
@@ -1304,7 +1499,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             |> deliverOnMainQueue
             |> map { accountAndSettings -> AuthorizedApplicationContext? in
                 return accountAndSettings.flatMap { context, callListSettings in
-                    return AuthorizedApplicationContext(sharedApplicationContext: sharedApplicationContext, mainWindow: self.mainWindow, context: context as! AccountContextImpl, accountManager: sharedApplicationContext.sharedContext.accountManager, showCallsTab: callListSettings.showTab, reinitializedNotificationSettings: {
+                    return AuthorizedApplicationContext(sharedApplicationContext: sharedApplicationContext, mainWindow: self.mainWindow, context: context as! AccountContextImpl, accountManager: sharedApplicationContext.sharedContext.accountManager, showContactsTab: callListSettings.showContactsTab, /* MARK: Swiftgram */ showCallsTab: callListSettings.showTab, reinitializedNotificationSettings: {
                         let _ = (self.context.get()
                         |> take(1)
                         |> deliverOnMainQueue).start(next: { context in
@@ -1391,8 +1586,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 contextValue.context.account.shouldExplicitelyKeepWorkerConnections.set(.single(false))
                 contextValue.context.account.shouldKeepBackgroundDownloadConnections.set(.single(false))
             }
+            self.crashReportPromptDisposable.set(nil)
             self.contextValue = context
             if let context = context {
+                LoginDiagnostics.shared.record(.authorizedContextCreated, network: context.context.account.network)
                 setupLegacyComponents(context: context.context)
                 let isReady = context.isReady.get()
                 contextReadyDisposable.set((isReady
@@ -1404,14 +1601,23 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         print("Application: context took \(readyTime) to become ready")
                     }
                     print("Launch to ready took \((CFAbsoluteTimeGetCurrent() - launchStartTime) * 1000.0) ms")
+                    NSLog("[SG.Launch] Authorized context ready after \(CFAbsoluteTimeGetCurrent() - launchStartTime) seconds") // MARK: Swiftgram
 
                     self.mainWindow.debugAction = nil
                     self.mainWindow.viewController = context.rootController
+                    LoginDiagnostics.shared.record(.chatsReady, network: context.context.account.network)
+                    
+                    #if DEBUG
+                    if firstTime {
+                        self.runCommentsCacheResetLaunchArguments(context: context.context)
+                        self.runStateSyncLaunchArguments(context: context.context)
+                    }
+                    #endif
                     
                     if firstTime {
                         let layer = context.rootController.view.layer
                         layer.allowsGroupOpacity = true
-                        layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2, completion: { [weak layer] _ in
+                        layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.16, completion: { [weak layer] _ in
                             if let layer = layer {
                                 layer.allowsGroupOpacity = false
                             }
@@ -1426,6 +1632,30 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     self.registerForNotifications(context: context.context, authorize: authorizeNotifications)
                     
                     self.resetIntentsIfNeeded(context: context.context)
+                    // MARK: Swiftgram - Disable automatic prompts to send crash logs to the upstream bot.
+                    #if false
+                    self.crashReportPromptDisposable.set(setupCrashReportPrompt(context: context.context, isInternalBuild: buildConfig.isInternalBuild, navigationController: context.rootController, present: { [weak appDelegate = self, weak applicationContext = context] controller in
+                        guard let appDelegate, let applicationContext, appDelegate.contextValue === applicationContext else { return }
+                        appDelegate.mainWindow.present(controller, on: .root)
+                    }))
+                    #endif
+                    //
+                    
+                    // MARK: Swiftgram
+                    updateSGWebSettingsInteractivelly(context: context.context)
+                    updateSGGHSettingsInteractivelly(context: context.context)
+                    let _ = (context.context.sharedContext.presentationData.start(next: { presentationData in
+                        SGLocalizationManager.shared.downloadLocale(presentationData.strings.baseLanguageCode)
+                    }))
+                    if #available(iOS 13.0, *) {
+                        let _ = Task {
+                            let primaryContext = await self.getPrimaryContext(anyContext: context.context)
+                            SGLogger.shared.log("SGIAP", "Verifying Status \(primaryContext.sharedContext.immediateSGStatus.status) for: \(primaryContext.account.peerId.id._internalGetInt64Value())")
+                            let _ = await self.fetchSGStatus(primaryContext: primaryContext)
+                        }
+                    }
+                    //
+                    
                 }))
             } else {
                 self.mainWindow.viewController = nil
@@ -1494,11 +1724,19 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 |> deliverOnMainQueue).start(next: { _ in
                     progressDisposable.dispose()
                     self.mainWindow.present(context.rootController, on: .root)
+                    LoginDiagnostics.shared.record(.loginScreenShown, network: context.account.network)
                 }))
             } else {
                 authContextReadyDisposable.set(nil)
             }
         }))
+        
+        
+        // MARK: Swiftgram
+        if #available(iOS 13.0, *) {
+            self.setupIAP()
+        }
+        //
 
 
         let logoutDataSignal: Signal<(AccountManager, Set<PeerId>), NoError> = self.sharedContextPromise.get()
@@ -1555,7 +1793,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         }
                     } |> mapToSignal { otherAccountName -> Signal<[ApplicationShortcutItem], NoError> in
                         let presentationData = context.context.sharedContext.currentPresentationData.with { $0 }
-                        return .single(applicationShortcutItems(strings: presentationData.strings, otherAccountName: otherAccountName))
+                        return rgApplicationShortcutItems(applicationShortcutItems(strings: presentationData.strings, otherAccountName: otherAccountName), context: context.context) // RAY: features' quick actions first (RGAppShortcutHooks), re-emitted on their changes
                     }
                 } else {
                     return .single([])
@@ -1577,11 +1815,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let _ = self.isActivePromise.get().start(next: { value in
             Logger.shared.log("App \(self.episodeId)", "isActive = \(value)")
         })
+        // With the "isActive" and "notification open" lines, shows whether a tapped notification came before activation.
+        let _ = self.chatReadHold.isHeld.start(next: { value in
+            Logger.shared.log("App \(self.episodeId)", "chatReadsHeld = \(value)")
+        })
         
-        if let url = launchOptions?[.url] {
-            if let url = url as? URL, url.scheme == "tg" || url.scheme == "ton" || url.scheme == buildConfig.appSpecificUrlScheme || WalletContext.isTonConnectUrl(url.absoluteString) {
-                self.openUrlWhenReady(url: url, external: true)
-            } else if let urlString = url as? String, urlString.lowercased().hasPrefix("tg:") || urlString.lowercased().hasPrefix("ton:") || urlString.lowercased().hasPrefix("\(buildConfig.appSpecificUrlScheme):") || WalletContext.isTonConnectUrl(urlString), let url = URL(string: urlString) {
+        if let launchURL = launchOptions?[.url] {
+            if let url = (launchURL as? URL) ?? (launchURL as? String).flatMap({ URL(string: $0) }), self.isPluginLaunchURL(url) {
+                self.handleOpenURL(url)
+            } else if let url = launchURL as? URL, url.scheme == "tg" || url.scheme == "ton" || url.scheme == buildConfig.appSpecificUrlScheme || WalletContext.isTonConnectUrl(url.absoluteString) {
+                self.openUrlWhenReady(url: sgActionRequestHandlerSanitizer(url), external: true) // MARK: Swiftgram
+            } else if let urlString = launchURL as? String, urlString.lowercased().hasPrefix("tg:") || urlString.lowercased().hasPrefix("ton:") || urlString.lowercased().hasPrefix("\(buildConfig.appSpecificUrlScheme):") || WalletContext.isTonConnectUrl(urlString), let url = URL(string: urlString) {
                 self.openUrlWhenReady(url: url, external: true)
             }
         }
@@ -1605,14 +1849,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         
         self.maybeCheckForUpdates()
-
-        #if canImport(AppCenter)
-        if !buildConfig.isAppStoreBuild, let appCenterId = buildConfig.appCenterId, !appCenterId.isEmpty {
-            AppCenter.start(withAppSecret: buildConfig.appCenterId, services: [
-                Crashes.self
-            ])
-        }
-        #endif
         
         if #available(iOS 13.0, *) {
             let cleanupTaskId = "\(baseAppBundleId).cleanup"
@@ -1798,7 +2034,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
 
         for context in connectionOptions.urlContexts {
             let url = context.url
-            if let buildConfig = self.buildConfig, url.scheme == "tg" || url.scheme == "ton" || url.scheme == buildConfig.appSpecificUrlScheme || WalletContext.isTonConnectUrl(url.absoluteString) {
+            if self.isPluginLaunchURL(url) {
+                self.handleOpenURL(url)
+            } else if let buildConfig = self.buildConfig, url.scheme == "tg" || url.scheme == "ton" || url.scheme == buildConfig.appSpecificUrlScheme || WalletContext.isTonConnectUrl(url.absoluteString) {
                 self.openUrlWhenReady(url: url, external: true)
             } else {
                 self.handleOpenURL(url)
@@ -2019,6 +2257,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleWillResignActive() {
+        // RAY: foreground tasks stop, settings are flushed, lifecycle observers (RGLifecycleHooks)
+        rgApplicationWillResignActive()
         self.isActiveValue = false
         self.isActivePromise.set(false)
         self.clearNotificationsManager?.commitNow()
@@ -2046,6 +2286,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleDidEnterBackground() {
+        // RAY: lifecycle observers, e.g. chat lock (RGLifecycleHooks)
+        rgApplicationDidEnterBackground()
         let _ = (self.sharedContextPromise.get()
         |> take(1)
         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
@@ -2073,6 +2315,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.isInForegroundPromise.set(false)
         self.isActiveValue = false
         self.isActivePromise.set(false)
+        self.chatReadHold.didEnterBackground()
         
         final class TaskIdHolder {
             var taskId: UIBackgroundTaskIdentifier?
@@ -2093,6 +2336,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleWillEnterForeground() {
+        self.chatReadHold.willEnterForeground()
+        
         if self.isActiveValue {
             self.isInForegroundValue = true
             self.isInForegroundPromise.set(true)
@@ -2111,6 +2356,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     
     func runForegroundTasks() {
+        
+        
+        var sgTasksLaunched: Bool = false // MARK: Swiftgram
+        
         let _ = (self.sharedContextPromise.get()
         |> take(1)
         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
@@ -2118,6 +2367,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
              |> take(1)
              |> deliverOnMainQueue).start(next: { activeAccounts in
                 for (_, context, _) in activeAccounts.accounts {
+                    // MARK: Swiftgram
+                    if !sgTasksLaunched {
+                        updateSGWebSettingsInteractivelly(context: context)
+                        updateSGGHSettingsInteractivelly(context: context)
+                        sgTasksLaunched = true
+                    }
+                    //
                     (context.downloadedMediaStoreManager as? DownloadedMediaStoreManagerImpl)?.runTasks()
                 }
             })
@@ -2125,10 +2381,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleDidBecomeActive() {
+        // RAY: throttled foreground tasks and lifecycle observers (RGForegroundTaskScheduler, RGLifecycleHooks)
+        rgApplicationDidBecomeActive()
         self.isInForegroundValue = true
         self.isInForegroundPromise.set(true)
         self.isActiveValue = true
         self.isActivePromise.set(true)
+        self.chatReadHold.didBecomeActive()
 
         self.resetBadge()
         
@@ -2597,6 +2856,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
     }
     
+    /// Unlike the upstream cold-start path, plugin entrypoints must reach the lifecycle URL hooks.
+    private func isPluginLaunchURL(_ url: URL) -> Bool {
+        if url.isFileURL {
+            let name = url.lastPathComponent.lowercased()
+            return name.hasSuffix(".rgplug") || name.hasSuffix(".rgplugin") || name.hasSuffix(".rg.js")
+        }
+        let scheme = url.scheme?.lowercased()
+        return (scheme == "raygram" || scheme == "rg") && url.host?.lowercased() == "plugins"
+    }
+
     func handleOpenURL(_ url: URL) {
         guard self.openUrlInProgress != url else {
             return
@@ -2609,6 +2878,102 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         context.context.sharedContext.presentGlobalController(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: presentationData.strings.Wallet_Unavailable, timeout: nil, customUndoText: nil), action: { _ in return false }), nil)
     }
 
+    #if DEBUG
+    /// `-leanSyncCore on|off|key` sets Debug Settings' Lean sync core override (true, false, or nil: the server key), the
+    /// app's, which every account opens on from the next launch; `-ptsTotalLimit <n>|none` sets this account's pts total
+    /// limit override (a small one makes a short offline gap answer differenceTooLong, a real reset); `-networkEngine
+    /// mtProtoKit|rust` sets Debug Settings' network engine, from the next launch too (M8b: the first launch's batch on
+    /// each engine). Either way the settings and this launch's path are logged ("StateSyncDebug"). For checks on a
+    /// simulator that nothing taps (M5's simulator check).
+    private func runStateSyncLaunchArguments(context: AccountContext) {
+        let arguments = ProcessInfo.processInfo.arguments
+        func value(after flag: String) -> String? {
+            guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else {
+                return nil
+            }
+            return arguments[index + 1]
+        }
+        let leanSyncCore = value(after: "-leanSyncCore")
+        let ptsTotalLimit = value(after: "-ptsTotalLimit")
+        if let engine = value(after: "-networkEngine").flatMap(NetworkEngineKind.init(rawValue:)) {
+            let _ = (updateNetworkEngineSettings(accountManager: context.sharedContext.accountManager, { settings in
+                var settings = settings
+                settings.engine = engine
+                Logger.shared.log("StateSyncDebug", "network engine from the next launch: \(engine.rawValue)")
+                return settings
+            })).start()
+        }
+        let usesLeanSyncCore = context.account.stateManager.usesLeanSyncCore
+        let _ = (updateLeanSyncCoreSettings(accountManager: context.sharedContext.accountManager, { settings in
+            var settings = settings
+            switch leanSyncCore {
+            case "on":
+                settings.useLeanSyncCore = true
+            case "off":
+                settings.useLeanSyncCore = false
+            case "key":
+                settings.useLeanSyncCore = nil
+            default:
+                break
+            }
+            Logger.shared.log("StateSyncDebug", "this launch runs on the Lean sync core: \(usesLeanSyncCore); override (every account) now \(String(describing: settings.useLeanSyncCore))")
+            return settings
+        })).start()
+        let _ = (updateStateSyncDebugSettings(engine: context.engine, { settings in
+            var settings = settings
+            if let ptsTotalLimit {
+                settings.ptsTotalLimitOverride = ptsTotalLimit == "none" ? nil : Int32(ptsTotalLimit)
+            }
+            Logger.shared.log("StateSyncDebug", "pts total limit override \(String(describing: settings.ptsTotalLimitOverride))")
+            return settings
+        })).start()
+    }
+
+    /// `-resetCommentsCache designmdk/6860,contest/462` forgets those posts' stored comments before anything
+    /// opens them (`-resetCommentsCacheDropPosts` forgets the posts too); `-resetForumCache twochannel` forgets
+    /// those forums' stored messages; `-debugOpenUrl <url>` then opens a link through the universal-link path.
+    /// Used to measure cold comment and topic loads.
+    private func runCommentsCacheResetLaunchArguments(context: AccountContext) {
+        let arguments = ProcessInfo.processInfo.arguments
+        func value(after flag: String) -> String? {
+            guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else {
+                return nil
+            }
+            return arguments[index + 1]
+        }
+        var reset: Signal<Never, NoError> = .complete()
+        if let postsValue = value(after: "-resetCommentsCache") {
+            let posts = postsValue.split(separator: ",").compactMap { item -> (username: String, postId: Int32)? in
+                let parts = item.split(separator: "/")
+                guard parts.count == 2, let postId = Int32(parts[1]) else {
+                    return nil
+                }
+                return (username: String(parts[0]), postId: postId)
+            }
+            reset = context.engine.messages.debugResetDiscussionCaches(posts: posts, dropPosts: arguments.contains("-resetCommentsCacheDropPosts"))
+            |> afterCompleted {
+                Logger.shared.log("ReplyThreadOpen", "reset done")
+            }
+        }
+        if let forumsValue = value(after: "-resetForumCache") {
+            reset = reset |> then(context.engine.messages.debugResetForumHistory(usernames: forumsValue.split(separator: ",").map(String.init))
+            |> afterCompleted {
+                Logger.shared.log("ReplyThreadOpen", "forum reset done")
+            })
+        }
+        let url = value(after: "-debugOpenUrl").flatMap(URL.init(string:))
+        if url == nil && value(after: "-resetCommentsCache") == nil && value(after: "-resetForumCache") == nil {
+            return
+        }
+        let _ = (reset
+        |> deliverOnMainQueue).startStandalone(completed: { [weak self] in
+            if let url {
+                self?.openUrl(url: url)
+            }
+        })
+    }
+    #endif
+    
     private func openUrl(url: URL) {
         let _ = (self.sharedContextPromise.get()
         |> take(1)
@@ -2621,13 +2986,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
         }
         |> deliverOnMainQueue).start(next: { sharedContext, context, authContext in
+            let url = sgActionRequestHandlerSanitizer(url) // MARK: Swiftgram
             if let authContext = authContext, let confirmationCode = parseConfirmationCodeUrl(sharedContext: sharedContext, url: url) {
                 authContext.rootController.applyConfirmationCode(confirmationCode)
             } else if let context = context {
+                // RAY: raygram:// and rg:// links, features first (RGLifecycleHooks.openURL)
+                if RGLifecycleHooks.handleURL(url, context: context.context, navigationController: context.rootController) { return }
                 if (WalletContext.isTonConnectUrl(url.absoluteString) || url.scheme?.lowercased() == "ton"), !WalletConfiguration.with(appConfiguration: context.context.currentAppConfiguration.with { $0 }).isAvailable {
                     self.presentWalletUnavailable(in: context)
                 } else if WalletContext.isTonConnectUrl(url.absoluteString) {
-                    context.context.walletContext?.processTonConnectUrl(url.absoluteString)
+                    openWalletTonConnect(context: context.context) { $0.processTonConnectUrl(url.absoluteString) }
                 } else if url.scheme?.lowercased() == "ton" {
                     if isTonTransferUrl(url), let walletContext = context.context.walletContext {
                         context.rootController.pushViewController(WalletSendScreen(
@@ -2671,12 +3039,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         if #available(iOS 10.0, *) {
             var startCallContacts: [INPerson]?
             var isVideo = false
-            if let startCallIntent = userActivity.interaction?.intent as? SupportedStartCallIntent {
+            if let startCallIntent = userActivity.interaction?.intent as? INStartCallIntent {
                 startCallContacts = startCallIntent.contacts
-                isVideo = false
-            } else if let startCallIntent = userActivity.interaction?.intent as? SupportedStartVideoCallIntent {
-                startCallContacts = startCallIntent.contacts
-                isVideo = true
+                isVideo = startCallIntent.callCapability == .videoCall
             }
             
             if let startCallContacts = startCallContacts {
@@ -2835,6 +3200,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     
     func handleShortcutItem(_ shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+        if rgHandleFeatureShortcutItem(shortcutItem, authorizedContext: self.context.get(), completionHandler: completionHandler) { return } // RAY: a feature's quick action, e.g. «Войти с призраком» (RGAppShortcutHooks)
         let _ = (self.sharedContextPromise.get()
         |> take(1)
         |> deliverOnMainQueue).start(next: { sharedContext in
@@ -2859,6 +3225,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                                     context.switchAccount()
                                 case .appIcon:
                                     context.openAppIcon()
+                                case .rgFeature: // RAY: handled before (rgHandleFeatureShortcutItem)
+                                    break
                             }
                         }
                     }
@@ -2901,15 +3269,23 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 |> take(1)
             }
         }
+        self.openChatWhenReadyChatReadHold?.dispose()
+        self.openChatWhenReadyChatReadHold = nil
         self.openChatWhenReadyDisposable.set((signal
         |> deliverOnMainQueue).start(next: { context in
             context.startCall(peerId: peerId, isVideo: isVideo)
         }))
     }
     
-    private func openChatWhenReady(accountId: AccountRecordId?, peerId: PeerId, threadId: Int64?, messageId: MessageId? = nil, activateInput: Bool = false, storyId: StoryId?, openAppIfAny: Bool = false, alwaysKeepMessageId: Bool = false) {
+    /// `chatReadHold` ends once the chats it holds have left the screen, once the open lands on one of them or opens
+    /// nothing, or once this open is superseded by another.
+    private func openChatWhenReady(accountId: AccountRecordId?, peerId: PeerId, threadId: Int64?, messageId: MessageId? = nil, activateInput: Bool = false, storyId: StoryId?, openAppIfAny: Bool = false, alwaysKeepMessageId: Bool = false, chatReadHold: NotificationOpenChatReadHold? = nil) {
         if let messageId, messageId.namespace == Namespaces.Message.Cloud,
            peerId == PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(777000)) {
+            // This route opens after a download and does not report: the chats on screen leaving it, the timeout or the next
+            // open ends the hold.
+            self.openChatWhenReadyChatReadHold?.dispose()
+            self.openChatWhenReadyChatReadHold = chatReadHold
             if self.walletTonConnectNotifications.enqueue(accountId: accountId, messageId: messageId, alwaysKeepMessageId: alwaysKeepMessageId) {
                 self.openNextWalletTonConnectNotification()
             }
@@ -2932,9 +3308,19 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 |> take(1)
             }
         }
+        // A superseded open never completes: its hold goes with it rather than waiting for its timeout.
+        self.openChatWhenReadyChatReadHold?.dispose()
+        self.openChatWhenReadyChatReadHold = chatReadHold
         self.openChatWhenReadyDisposable.set((signal
         |> deliverOnMainQueue).start(next: { context in
-            context.openChatWithPeerId(peerId: peerId, threadId: threadId, messageId: messageId, activateInput: activateInput, storyId: storyId, openAppIfAny: openAppIfAny, alwaysKeepMessageId: alwaysKeepMessageId)
+            context.openChatWithPeerId(peerId: peerId, threadId: threadId, messageId: messageId, activateInput: activateInput, storyId: storyId, openAppIfAny: openAppIfAny, alwaysKeepMessageId: alwaysKeepMessageId, completion: { landedController in
+                // An in-place topic switch reports before swapping the notification's topic in, or without switching:
+                // the topic on screen is still the one left open, so the hold waits for the chat to leave.
+                if let chat = landedController as? ChatControllerImpl, !chat.isShowingHistory(peerId: peerId, threadId: threadId) {
+                    return
+                }
+                chatReadHold?.landed(on: landedController)
+            })
         }))
     }
     
@@ -2961,8 +3347,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.walletTonConnectNotificationDisposable.set(signal.start(next: { [weak self] context, message in
             guard let self else { return }
             let isWalletAvailable = WalletConfiguration.with(appConfiguration: context.context.currentAppConfiguration.with { $0 }).isAvailable
-            if isWalletAvailable, let message, let request = walletTonConnectRequestRoute(message: message._asMessage(), accountPeerId: context.context.account.peerId) {
-                context.context.walletContext?.openTonConnectRequest(sessionId: request.sessionId, messageId: request.messageId)
+            if isWalletAvailable, let message, let request = walletTonConnectRequestRoute(message: message, accountPeerId: context.context.account.peerId) {
+                openWalletTonConnect(context: context.context) { $0.openTonConnectRequest(sessionId: request.sessionId, messageId: request.messageId) }
             } else {
                 context.openChatWithPeerId(peerId: route.messageId.peerId, threadId: nil, messageId: route.messageId,
                     activateInput: false, storyId: nil, openAppIfAny: false, alwaysKeepMessageId: route.alwaysKeepMessageId)
@@ -3000,7 +3386,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             if (WalletContext.isTonConnectUrl(url.absoluteString) || url.scheme?.lowercased() == "ton"), !WalletConfiguration.with(appConfiguration: context.context.currentAppConfiguration.with { $0 }).isAvailable {
                 self?.presentWalletUnavailable(in: context)
             } else if WalletContext.isTonConnectUrl(url.absoluteString) {
-                context.context.walletContext?.processTonConnectUrl(url.absoluteString)
+                openWalletTonConnect(context: context.context) { $0.processTonConnectUrl(url.absoluteString) }
             } else if url.scheme?.lowercased() == "ton" {
                 if isTonTransferUrl(url), let walletContext = context.context.walletContext {
                     context.rootController.pushViewController(WalletSendScreen(
@@ -3019,7 +3405,40 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }))
     }
     
+    private func chatsOnScreen() -> [ChatControllerImpl] {
+        var result: [ChatControllerImpl] = []
+        self.mainWindow?.forEachViewController({ controller in
+            if let controller = controller as? ChatControllerImpl, controller.isOnScreen {
+                result.append(controller)
+            }
+            return true
+        })
+        return result
+    }
+    
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.notification.request.content.userInfo[CallUnlockVideoNotificationState.userInfoKey] != nil {
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                let _ = (self.sharedContextPromise.get()
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { sharedApplicationContext in
+                    sharedApplicationContext.sharedContext.navigateToCurrentCall()
+                })
+            }
+            completionHandler()
+            return
+        }
+        
+        // Taken before anything asynchronous (UIKit calls this on the main thread): the chats left open must not read until
+        // the notification's chat has replaced them.
+        var chatReadHold: NotificationOpenChatReadHold?
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier, response.notification.request.content.userInfo["url"] == nil, peerIdFromNotification(response.notification) != nil {
+            let chats = self.chatsOnScreen()
+            if !chats.isEmpty {
+                chatReadHold = NotificationOpenChatReadHold(hold: self.chatReadHold, chats: chats)
+            }
+            Logger.shared.log("App \(self.episodeId)", "notification open: holding reads of \(chats.count) chat(s) on screen (active: \(self.isActiveValue))")
+        }
         let _ = (accountIdFromNotification(response.notification, sharedContext: self.sharedContextPromise.get())
         |> deliverOnMainQueue).start(next: { accountId in
             if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
@@ -3034,7 +3453,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                             messageId = messageIdFromNotification(peerId: peerId, notification: response.notification)
                         }
                         let storyId = storyIdFromNotification(peerId: peerId, notification: response.notification)
-                        self.openChatWhenReady(accountId: accountId, peerId: peerId, threadId: threadId, messageId: messageId, storyId: storyId)
+                        self.openChatWhenReady(accountId: accountId, peerId: peerId, threadId: threadId, messageId: messageId, storyId: storyId, chatReadHold: chatReadHold)
                     }
                 }
                 completionHandler()
@@ -3125,11 +3544,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             return settings.displayNameOnLockscreen
         }
         |> deliverOnMainQueue).start(next: { displayNames in
-            self.registerForNotifications(replyString: presentationData.strings.Notification_Reply, messagePlaceholderString: presentationData.strings.Conversation_InputTextPlaceholder, hiddenContentString: presentationData.strings.Watch_MessageView_Title, hiddenReactionContentString: presentationData.strings.Notification_LockScreenReactionPlaceholder, hiddenStoryContentString: presentationData.strings.Notification_LockScreenStoryPlaceholder, hiddenStoryReactionContentString: presentationData.strings.PUSH_REACT_STORY_HIDDEN, includeNames: displayNames, authorize: authorize, completion: completion)
+            self.registerForNotifications(replyString: presentationData.strings.Notification_Reply, messagePlaceholderString: presentationData.strings.Conversation_InputTextPlaceholder, hiddenContentString: presentationData.strings.Watch_MessageView_Title, hiddenReactionContentString: presentationData.strings.Notification_LockScreenReactionPlaceholder, hiddenStoryContentString: presentationData.strings.Notification_LockScreenStoryPlaceholder, hiddenStoryReactionContentString: presentationData.strings.PUSH_REACT_STORY_HIDDEN, callUnlockVideoString: UIDevice.current.userInterfaceIdiom == .pad ? presentationData.strings.Call_UnlockToSeeVideoNotificationPad : presentationData.strings.Call_UnlockToSeeVideoNotification, includeNames: displayNames, authorize: authorize, completion: completion)
         })
     }
 
-    private func registerForNotifications(replyString: String, messagePlaceholderString: String, hiddenContentString: String, hiddenReactionContentString: String, hiddenStoryContentString: String, hiddenStoryReactionContentString: String, includeNames: Bool, authorize: Bool = true, completion: @escaping (Bool) -> Void = { _ in }) {
+    private func registerForNotifications(replyString: String, messagePlaceholderString: String, hiddenContentString: String, hiddenReactionContentString: String, hiddenStoryContentString: String, hiddenStoryReactionContentString: String, callUnlockVideoString: String, includeNames: Bool, authorize: Bool = true, completion: @escaping (Bool) -> Void = { _ in }) {
         let notificationCenter = UNUserNotificationCenter.current()
         Logger.shared.log("App \(self.episodeId)", "register for notifications: get settings (authorize: \(authorize))")
         notificationCenter.getNotificationSettings(completionHandler: { settings in
@@ -3176,6 +3595,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                                 reactionMessageCategory = UNNotificationCategory(identifier: "t", actions: [], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: hiddenReactionContentString, options: options)
                                 storyCategory = UNNotificationCategory(identifier: "st", actions: [], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: hiddenStoryContentString, options: options)
                                 storyReactionCategory = UNNotificationCategory(identifier: "str", actions: [], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: hiddenStoryReactionContentString, options: options)
+                                // The unlock-video notification is read on the lock screen: its own text stands in while previews
+                                // are hidden.
+                                let callUnlockVideoCategory = UNNotificationCategory(identifier: CallUnlockVideoNotificationState.categoryIdentifier, actions: [], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: callUnlockVideoString, options: [])
                                 
                                 UNUserNotificationCenter.current().setNotificationCategories([
                                     unknownMessageCategory,
@@ -3186,7 +3608,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                                     groupRepliableMessageCategory,
                                     groupRepliableMediaMessageCategory,
                                     storyCategory,
-                                    storyReactionCategory
+                                    storyReactionCategory,
+                                    callUnlockVideoCategory
                                 ])
                                 
                                 Logger.shared.log("App \(self.episodeId)", "register for notifications: invoke registerForRemoteNotifications")
@@ -3202,6 +3625,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     
     @available(iOS 10.0, *)
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        if notification.request.content.userInfo[CallUnlockVideoNotificationState.userInfoKey] != nil {
+            completionHandler([])
+            return
+        }
+        
         let _ = (accountIdFromNotification(notification, sharedContext: self.sharedContextPromise.get())
         |> deliverOnMainQueue).start(next: { accountId in
             if let context = self.contextValue {
@@ -3505,3 +3933,192 @@ final class UpdateSettings: Codable, Equatable {
         return lhs.url == rhs.url
     }
 }
+
+private final class NavigationBarOverflowMenuReferenceSource: ContextReferenceContentSource {
+    private let sourceView: UIView
+
+    init(sourceView: UIView) {
+        self.sourceView = sourceView
+    }
+
+    func transitionInfo() -> ContextControllerReferenceViewInfo? {
+        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: mainWindowScreenBounds)
+    }
+}
+
+// MARK: Swiftgram
+@available(iOS 13.0, *)
+extension AppDelegate {
+
+    func setupIAP() {
+        NotificationCenter.default.addObserver(forName: .SGIAPHelperPurchaseNotification, object: nil, queue: nil) { [weak self] notification in
+            SGLogger.shared.log("SGIAP", "Got SGIAPHelperPurchaseNotification")
+            guard let strongSelf = self else { return }
+            if let transactions = notification.object as? [SKPaymentTransaction] {
+                let _ = (strongSelf.context.get()
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { [weak strongSelf] context in
+                    guard let veryStrongSelf = strongSelf else {
+                        SGLogger.shared.log("SGIAP", "Finishing transactions \(transactions.map({ $0.transactionIdentifier ?? "nil" }).joined(separator: ", "))")
+                        let defaultPaymentQueue = SKPaymentQueue.default()
+                        for transaction in transactions {
+                            defaultPaymentQueue.finishTransaction(transaction)
+                        }
+                        return
+                    }
+                    guard let context = context else {
+                        SGLogger.shared.log("SGIAP", "Empty app context (how?)")
+                        
+                        SGLogger.shared.log("SGIAP", "Finishing transactions \(transactions.map({ $0.transactionIdentifier ?? "nil" }).joined(separator: ", "))")
+                        let defaultPaymentQueue = SKPaymentQueue.default()
+                        for transaction in transactions {
+                            defaultPaymentQueue.finishTransaction(transaction)
+                        }
+                        return
+                    }
+                    SGLogger.shared.log("SGIAP", "Got context for SGIAPHelperPurchaseNotification")
+                    let _ = Task {
+                        await veryStrongSelf.sendReceiptForVerification(primaryContext: context.context)
+                        await veryStrongSelf.fetchSGStatus(primaryContext: context.context)
+                        
+                        SGLogger.shared.log("SGIAP", "Finishing transactions \(transactions.map({ $0.transactionIdentifier ?? "nil" }).joined(separator: ", "))")
+                        let defaultPaymentQueue = SKPaymentQueue.default()
+                        for transaction in transactions {
+                            defaultPaymentQueue.finishTransaction(transaction)
+                        }
+                    }
+                })
+            } else {
+                SGLogger.shared.log("SGIAP", "Wrong object in SGIAPHelperPurchaseNotification")
+                #if DEBUG
+                preconditionFailure("Wrong object in SGIAPHelperPurchaseNotification")
+                #endif
+            }
+        }
+    }
+    
+    func getPrimaryContext(anyContext context: AccountContext, fallbackToCurrent: Bool = false) async -> AccountContext {
+        var primaryUserId: Int64 = Int64(SGSimpleSettings.shared.primaryUserId) ?? 0
+        if primaryUserId == 0 {
+            primaryUserId = context.account.peerId.id._internalGetInt64Value()
+        }
+
+        var primaryContext = try? await getContextForUserId(context: context, userId: primaryUserId).awaitable()
+        if let primaryContext = primaryContext {
+            SGLogger.shared.log("SGIAP", "Got primary context for user id: \(primaryContext.account.peerId.id._internalGetInt64Value())")
+            return primaryContext
+        } else {
+            primaryContext = context
+            let newPrimaryUserId = context.account.peerId.id._internalGetInt64Value()
+            SGLogger.shared.log("SGIAP", "Primary context for user id \(primaryUserId) is nil! Falling back to current context with user id: \(newPrimaryUserId)")
+            return context
+        }
+    }
+    
+    func sendReceiptForVerification(primaryContext: AccountContext) async {
+        guard let receiptData = getPurchaceReceiptData() else {
+            return
+        }
+        
+        let encodedReceiptData = receiptData.base64EncodedData(options: [])
+
+        var deviceToken: String?
+        var apiToken: String?
+        do {
+            async let deviceTokenTask = getDeviceToken().awaitable()
+            async let apiTokenTask = getSGApiToken(context: primaryContext).awaitable()
+            
+            (deviceToken, apiToken) = try await (deviceTokenTask, apiTokenTask)
+        } catch {
+            SGLogger.shared.log("SGIAP", "Error getting device token or API token: \(error)")
+            return
+        }
+
+        if let deviceToken, let apiToken {
+            do {
+                let _ = try await postSGReceipt(token: apiToken,
+                                                deviceToken: deviceToken,
+                                                encodedReceiptData: encodedReceiptData).awaitable()
+            } catch let error as SignalCompleted {
+                let _ = error
+            } catch {
+                SGLogger.shared.log("SGIAP", "Error: \(error)")
+            }
+        }
+    }
+    
+    func fetchSGStatus(primaryContext: AccountContext) async {
+        // TODO(swiftgram): Stuck on getting shouldKeepConnection
+        // Perhaps, we can drop on some timeout?
+//        let currentShouldKeepConnection = await (primaryContext.account.network.shouldKeepConnection.get() |> take(1) |> deliverOnMainQueue).awaitable()
+        guard !primaryContext.account.testingEnvironment else {
+            return
+        }
+        let currentShouldKeepConnection = false
+        let userId = primaryContext.account.peerId.id._internalGetInt64Value()
+//        SGLogger.shared.log("SGIAP", "User id \(userId) currently keeps connection: \(currentShouldKeepConnection)")
+        if !currentShouldKeepConnection {
+            SGLogger.shared.log("SGIAP", "Asking user id \(userId) to keep connection: true")
+            primaryContext.account.network.shouldKeepConnection.set(.single(true))
+        }
+        // MARK: Swiftgram
+        let sgIqtpQueryString = makeIqtpQuery("s")
+        //
+        let iqtpResponse = try? await sgIqtpQuery(engine: primaryContext.engine, query: sgIqtpQueryString).awaitable()
+        guard let iqtpResponse = iqtpResponse else {
+            SGLogger.shared.log("SGIAP", "IQTP response is nil!")
+//            if !currentShouldKeepConnection {
+//                SGLogger.shared.log("SGIAP", "Setting user id \(userId) keep connection back to false")
+//                primaryContext.account.network.shouldKeepConnection.set(.single(false))
+//            }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .SGIAPHelperValidationErrorNotification, object: nil, userInfo: ["error": "PayWall.ValidationError.TryAgain"])
+            }
+            return
+        }
+        SGLogger.shared.log("SGIAP", "Got IQTP response: \(iqtpResponse)")
+        let _ = try? await updateSGStatusInteractively(accountManager: primaryContext.sharedContext.accountManager, { value in
+            var value = value
+
+            let newStatus: Int64
+            if let status = Int64(iqtpResponse.value) {
+                newStatus = status
+            } else {
+                SGLogger.shared.log("SGIAP", "Can't parse IQTP response into status!")
+                newStatus = value.status // unparseable
+            }
+            
+            let userId = primaryContext.account.peerId.id._internalGetInt64Value()
+            if value.status != newStatus {
+                SGLogger.shared.log("SGIAP", "Updating \(userId) status \(value.status) -> \(newStatus)")
+                if newStatus > 1 {
+                    let stringUserId = String(userId)
+                    if SGSimpleSettings.shared.primaryUserId != stringUserId {
+                        SGLogger.shared.log("SGIAP", "Setting new primary user id: \(userId)")
+                        SGSimpleSettings.shared.primaryUserId = stringUserId
+                    }
+                } else {
+                    SGLogger.shared.log("SGIAP", "Status expired")
+                    DispatchQueue.main.async {
+                        NotificationCenter.default.post(name: .SGIAPHelperValidationErrorNotification, object: nil, userInfo: ["error": "PayWall.ValidationError.Expired"])
+                    }
+                }
+                value.status = newStatus
+            } else {
+                SGLogger.shared.log("SGIAP", "Status \(value.status) for \(userId) hasn't changed")
+                if newStatus < 2 {
+                    DispatchQueue.main.async {
+                        NotificationCenter.default.post(name: .SGIAPHelperValidationErrorNotification, object: nil, userInfo: ["error": "PayWall.ValidationError.TryAgain"])
+                    }
+                }
+            }
+            return value
+        }).awaitable()
+
+//        if !currentShouldKeepConnection {
+//            SGLogger.shared.log("SGIAP", "Setting user id \(userId) keep connection back to false")
+//            primaryContext.account.network.shouldKeepConnection.set(.single(false))
+//        }
+    }
+}
+//

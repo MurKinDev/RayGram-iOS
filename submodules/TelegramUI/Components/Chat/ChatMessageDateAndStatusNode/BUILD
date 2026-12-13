@@ -2,6 +2,10 @@ load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 
+sgdeps = [
+    "//Raygram/RGSimpleSettings:RGSimpleSettings"
+]
+
 swift_library(
     name = "ChatMessageDateAndStatusNode",
     module_name = "ChatMessageDateAndStatusNode",
@@ -11,7 +15,12 @@ swift_library(
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgdeps + [
+        # RAY: RayGram hook points
+        "//Raygram/RGCore:RGCore",
+        "//Raygram/RGHooks:RGHooks",
+        # RAY: appearance snapshot (status line, checkmarks, hidden reactions) — W2-4
+        "//Raygram/Features/Appearance:RGAppearanceSettings",
         "//submodules/AsyncDisplayKit",
         "//submodules/TelegramCore",
         "//submodules/Display",
@@ -27,6 +36,7 @@ swift_library(
         "//submodules/Components/ReactionImageComponent",
         "//submodules/TelegramUI/Components/AnimationCache",
         "//submodules/TelegramUI/Components/MultiAnimationRenderer",
+        "//submodules/TelegramUI/Components/StaticGlassBackground",
     ],
     visibility = [
         "//visibility:public",

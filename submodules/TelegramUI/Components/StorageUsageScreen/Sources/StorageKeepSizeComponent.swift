@@ -12,6 +12,7 @@ import TelegramCore
 import MultilineTextComponent
 import LegacyComponents
 import SliderComponent
+import RGFeaturesShared // RAY: Swiftgram-parity settings (W5-SG)
 
 private func stringForCacheSize(strings: PresentationStrings, size: Int32) -> String {
     if size > 100 {
@@ -30,14 +31,15 @@ private func totalDiskSpace() -> Int64 {
     }
 }
 
+// MARK: Swiftgram
 private let maximumCacheSizeValues: [Int32] = {
     let diskSpace = totalDiskSpace()
     if diskSpace > 100 * 1024 * 1024 * 1024 {
-        return [5, 20, 50, Int32.max]
+        return [1, 5, 20, 50, Int32.max]
     } else if diskSpace > 50 * 1024 * 1024 * 1024 {
-        return [5, 16, 32, Int32.max]
+        return [1, 5, 16, 32, Int32.max]
     } else if diskSpace > 24 * 1024 * 1024 * 1024 {
-        return [2, 8, 16, Int32.max]
+        return [1, 2, 8, 16, Int32.max]
     } else {
         return [1, 4, 8, Int32.max]
     }
@@ -83,7 +85,8 @@ final class StorageKeepSizeComponent: Component {
         private weak var state: EmptyComponentState?
         
         override init(frame: CGRect) {
-            self.titles = (0 ..< 4).map { _ in ComponentView<Empty>() }
+            // MARK: Swiftgram
+            self.titles = (0 ..< 5).map { _ in ComponentView<Empty>() }
             self.slider = ComponentView<Empty>()
             
             super.init(frame: frame)
@@ -107,12 +110,14 @@ final class StorageKeepSizeComponent: Component {
             }
             
             let height: CGFloat = 96.0
+            let rgValues = Array(RGExtrasPolicy.maximumCacheSizeValues(maximumCacheSizeValues).prefix(self.titles.count)) // RAY: «1 ГБ» with «Больше вариантов кэша» (RGExtrasPolicy)
+            for i in rgValues.count ..< self.titles.count { self.titles[i].view?.removeFromSuperview() } // RAY: see rgValues
             
             var titleSizes: [CGSize] = []
-            for i in 0 ..< self.titles.count {
+            for i in 0 ..< rgValues.count { // RAY: see rgValues
                 let titleSize = self.titles[i].update(
                     transition: .immediate,
-                    component: AnyComponent(Text(text: stringForCacheSize(strings: component.strings, size: maximumCacheSizeValues[i]), font: Font.regular(13.0), color: component.theme.list.itemSecondaryTextColor)),
+                    component: AnyComponent(Text(text: stringForCacheSize(strings: component.strings, size: rgValues[i]), font: Font.regular(13.0), color: component.theme.list.itemSecondaryTextColor)), // RAY: see rgValues
                     environment: {},
                     containerSize: CGSize(width: 100.0, height: 100.0)
                 )
@@ -124,6 +129,9 @@ final class StorageKeepSizeComponent: Component {
                 let titleSize = titleSizes[i]
                 if let titleView = self.titles[i].view {
                     if titleView.superview == nil {
+                        // The stop labels are read as the slider's value instead.
+                        titleView.isAccessibilityElement = false
+                        titleView.accessibilityElementsHidden = true
                         self.addSubview(titleView)
                     }
                     
@@ -142,17 +150,19 @@ final class StorageKeepSizeComponent: Component {
                 component: AnyComponent(
                     SliderComponent(
                         content: .discrete(.init(
-                            valueCount: 4,
-                            value: maximumCacheSizeValues.firstIndex(where: { $0 == component.value }) ?? 0,
+                            valueCount: rgValues.count, // RAY: see rgValues
+                            value: rgValues.firstIndex(where: { $0 == component.value }) ?? 0, // RAY: see rgValues
                             markPositions: true,
                             valueUpdated: { value in
-                                let sizeValue = maximumCacheSizeValues[value]
+                                let sizeValue = rgValues[value] // RAY: see rgValues
                                 component.updateValue(sizeValue)
                             }
                         )),
                         useNative: true,
                         trackBackgroundColor: component.theme.list.itemSwitchColors.frameColor,
-                        trackForegroundColor: component.theme.list.itemAccentColor
+                        trackForegroundColor: component.theme.list.itemAccentColor,
+                        accessibilityLabel: component.strings.Cache_MaximumCacheSize,
+                        accessibilityValue: stringForCacheSize(strings: component.strings, size: component.value)
                     )
                 ),
                 environment: {},

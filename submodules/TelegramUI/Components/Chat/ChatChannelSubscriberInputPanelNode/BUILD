@@ -29,6 +29,12 @@ swift_library(
         "//submodules/TelegramUI/Components/GlassControls",
         "//submodules/Components/BundleIconComponent",
         "//submodules/Components/MultilineTextComponent",
+        "//submodules/ContextUI",
+        "//submodules/TelegramUI/Components/News/NewsFeedSupport",
+        "//submodules/TelegramUI/Components/News/NewsChannelIsland",
+        "//submodules/TelegramUI/Components/Chat/ChatOverscrollIsland",
+        # RAY: «Скрыть кнопку под каналом» (RGMessagesPolicy)
+        "//Raygram/Features/Shared:RGFeaturesShared",
     ],
     visibility = [
         "//visibility:public",

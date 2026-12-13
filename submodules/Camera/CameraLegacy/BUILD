@@ -13,6 +13,7 @@ swift_library(
         "//submodules/Camera:CameraBundle",
     ],
     deps = [
+        "//Raygram/RGSimpleSettings:RGSimpleSettings", # MARK: Swiftgram
         "//submodules/Camera",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/Display:Display",
@@ -20,9 +21,10 @@ swift_library(
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/Utils/DeviceModel",
         "//submodules/LottieBinding:LottieBinding",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/AppBundle",
         "//submodules/GZip",
+        # RAY: RayGram round video settings and frame processor
+        "//Raygram/Features/CameraMasks:RGCameraPipeline",
     ],
     visibility = [
         "//visibility:public",

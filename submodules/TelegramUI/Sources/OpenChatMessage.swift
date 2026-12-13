@@ -1,9 +1,9 @@
 import Foundation
 import MediaPlayer
 import AVFAudio
+import RGSimpleSettings
 import Display
 import AsyncDisplayKit
-import Postbox
 import TelegramCore
 import SwiftSignalKit
 import PassKit
@@ -28,6 +28,7 @@ import StoryContainerScreen
 import WallpaperGalleryScreen
 import BrowserUI
 import PeerMessagesMediaPlaylist
+import RGHooks // RAY: documents features open themselves
 
 func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
     var story: TelegramMediaStory?
@@ -232,11 +233,11 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
                 params.present(controller, nil, .window(.root))
                 return true
             case let .document(file, immediateShare):
+                if !immediateShare, RGChatScreenHooks.handleOpenDocument(rgOpenDocumentRequest(params, file: file)) { return true } // RAY: icon packs and badges install from a chat (RGChatScreenHooks.openDocument)
                 params.dismissInput()
                 let presentationData = params.context.sharedContext.currentPresentationData.with { $0 }
                 if immediateShare {
-                    let controller = params.context.sharedContext.makeShareController(context: params.context, params: ShareControllerParams(subject: .media(.standalone(media: file), nil), immediateExternalShare: true))
-                    params.present(controller, nil, .window(.root))
+                    params.context.sharedContext.presentExternalShare(context: params.context, subject: .media(.standalone(media: file), nil), shareAsLink: false)
                 } else if let rootController = params.navigationController?.view.window?.rootViewController {
                     let proceed = {
                         let canShare = !params.message.isCopyProtected() && !params.copyProtected
@@ -387,8 +388,6 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
 
                 let _ = (gallery
                 |> deliverOnMainQueue).startStandalone(next: { gallery in
-                    params.blockInteraction.set(.single(false))
-                    
                     gallery.centralItemUpdated = { messageId in
                         params.centralItemUpdated?(messageId)
                     }
@@ -406,6 +405,16 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
                     }
                     
                     params.present(gallery, arguments, presentInCurrent ? .current : .window(.root))
+                    
+                    // The presentation shows the gallery once it is ready (its first item loaded, or after 2 s), and
+                    // until then the media can be tapped again: interaction stays blocked until it is on screen.
+                    let _ = (gallery.ready.get()
+                    |> filter { $0 }
+                    |> take(1)
+                    |> timeout(2.0, queue: Queue.mainQueue(), alternate: .single(true))
+                    |> deliverOnMainQueue).startStandalone(next: { _ in
+                        params.blockInteraction.set(.single(false))
+                    })
                 })
                 return true
             case let .secretGallery(gallery):
@@ -446,7 +455,7 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
                 }
             case let .chatAvatars(controller, media):
                 params.dismissInput()
-                params.chatAvatarHiddenMedia(controller.hiddenMedia |> map { value -> MessageId? in
+                params.chatAvatarHiddenMedia(controller.hiddenMedia |> map { value -> EngineMessage.Id? in
                     if value != nil {
                         return params.message.id
                     } else {
@@ -478,8 +487,8 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
     return false
 }
 
-public func makeInstantPageControllerImpl(context: AccountContext, message: Message, sourcePeerType: MediaAutoDownloadPeerType?) -> ViewController? {
-    guard let (webpage, anchor) = instantPageAndAnchor(message: EngineMessage(message)) else {
+public func makeInstantPageControllerImpl(context: AccountContext, message: EngineMessage, sourcePeerType: MediaAutoDownloadPeerType?) -> ViewController? {
+    guard let (webpage, anchor) = instantPageAndAnchor(message: message) else {
         return nil
     }
     let sourceLocation = InstantPageSourceLocation(userLocation: .peer(message.id.peerId), peerType: sourcePeerType ?? .channel)
@@ -490,7 +499,8 @@ public func makeInstantPageControllerImpl(context: AccountContext, webPage: Tele
     return BrowserScreen(context: context, subject: .instantPage(webPage: webPage, anchor: anchor, sourceLocation: sourceLocation, preloadedResources: nil))
 }
 
-func openChatWallpaperImpl(context: AccountContext, message: Message, present: @escaping (ViewController, Any?) -> Void) {
+func openChatWallpaperImpl(context: AccountContext, message: EngineMessage, present: @escaping (ViewController, Any?) -> Void) {
+    let message = message._asMessage()
     for media in message.media {
         if let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content {
             let _ = (context.sharedContext.resolveUrl(context: context, peerId: nil, url: content.url, skipUrlAuth: true)
@@ -514,7 +524,8 @@ func openChatWallpaperImpl(context: AccountContext, message: Message, present: @
     }
 }
 
-func openChatTheme(context: AccountContext, message: Message, pushController: @escaping (ViewController) -> Void, present: @escaping (ViewController, Any?) -> Void) {
+func openChatTheme(context: AccountContext, message: EngineMessage, pushController: @escaping (ViewController) -> Void, present: @escaping (ViewController, Any?) -> Void) {
+    let message = message._asMessage()
     for media in message.media {
         if let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content {
             let _ = (context.sharedContext.resolveUrl(context: context, peerId: nil, url: content.url, skipUrlAuth: true)

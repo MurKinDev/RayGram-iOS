@@ -10,6 +10,10 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//submodules/TelegramUI/Components/StaticGlassBackground",
+        # RAY: RayGram hook points
+        "//Raygram/RGCore:RGCore",
+        "//Raygram/RGHooks:RGHooks",
         "//submodules/AsyncDisplayKit",
         "//submodules/Display",
         "//submodules/SSignalKit/SwiftSignalKit",

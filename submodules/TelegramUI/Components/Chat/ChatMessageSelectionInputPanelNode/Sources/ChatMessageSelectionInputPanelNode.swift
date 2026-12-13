@@ -15,6 +15,9 @@ import TopMessageReactions
 import GlassBackgroundComponent
 import ComponentFlow
 import ComponentDisplayAdapters
+import RGCore // RAY: RayGram strings (W5-SG)
+import RGFeaturesShared // RAY: Swiftgram-parity settings (W5-SG)
+import RGExtrasHooks // RAY: Swiftgram-parity points (W5-SG)
 
 private final class ChatMessageSelectionInputPanelNodeViewForOverlayContent: UIView, ChatInputPanelViewForOverlayContent {
     var reactionContextNode: ReactionContextNode?
@@ -123,8 +126,25 @@ private final class GlassButtonView: UIView {
         }
     }
     
+    /// The source for a context menu this button opens: its glass, which morphs into the menu.
+    var menuSourceView: UIView {
+        return self.backgroundView
+    }
+
+    // MARK: Swiftgram
+    var image: UIImage? {
+        didSet {
+            self.iconView.image = image?.withRenderingMode(.alwaysTemplate)
+            if let params = self.params {
+                self.updateImpl(params: params, transition: .immediate)
+            }
+        }
+    }
+    //
+    
     override init(frame: CGRect) {
         self.backgroundView = GlassBackgroundView()
+        self.backgroundView.morphsIntoContextMenu = true
         
         self.iconView = GlassBackgroundView.ContentImageView()
         self.backgroundView.contentView.addSubview(self.iconView)
@@ -181,9 +201,16 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
     private let deleteButton: GlassButtonView
     private let reportButton: GlassButtonView
     private let forwardButton: GlassButtonView
+    // MARK: Swiftgram
+    private let cloudButton: GlassButtonView
+    private let forwardHideNamesButton: GlassButtonView
+    //
     private let shareButton: GlassButtonView
     private let tagButton: GlassButtonView
     private let tagEditButton: GlassButtonView
+    // RAY: «В Избранное» / «Переслать без автора» (RGExtrasPolicy.showsSelectionPanelButtons, RGExtrasUIHooks.selectionAction)
+    private let rgCloudButton = GlassButtonView()
+    private let rgForwardWithoutAuthorButton = GlassButtonView()
     
     private let reactionOverlayContainer: ChatMessageSelectionInputPanelNodeViewForOverlayContent
     
@@ -224,6 +251,18 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         self.forwardButton.icon = "Chat/Input/Accessory Panels/MessageSelectionForward"
         self.forwardButton.isAccessibilityElement = true
         self.forwardButton.accessibilityLabel = strings.VoiceOver_MessageContextForward
+
+        // MARK: Swiftgram
+        self.cloudButton = GlassButtonView()
+        self.cloudButton.icon = "SaveToCloud"
+        self.cloudButton.isAccessibilityElement = true
+        self.cloudButton.accessibilityLabel = "Save To Cloud"
+
+        self.forwardHideNamesButton = GlassButtonView()
+        self.forwardHideNamesButton.image = generateTintedImage(image: UIImage(bundleImageName: "Avatar/AnonymousSenderIcon"), color: theme.chat.inputPanel.panelControlAccentColor, customSize: CGSize(width: 28.0, height: 28.0))
+        self.forwardHideNamesButton.isAccessibilityElement = true
+        self.forwardHideNamesButton.accessibilityLabel = "Hide Sender Name"
+        //
         
         self.shareButton = GlassButtonView()
         self.shareButton.icon = "Chat/Input/Accessory Panels/MessageSelectionAction"
@@ -247,18 +286,29 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         self.view.addSubview(self.deleteButton)
         self.view.addSubview(self.reportButton)
         self.view.addSubview(self.forwardButton)
+        self.view.addSubview(self.cloudButton) // MARK: Swiftgram
+        self.view.addSubview(self.forwardHideNamesButton) // MARK: Swiftgram
         self.view.addSubview(self.shareButton)
         self.view.addSubview(self.tagButton)
         self.view.addSubview(self.tagEditButton)
+        self.rgSetupExtraButtons() // RAY: see the properties
         
         self.viewForOverlayContent = self.reactionOverlayContainer
         
         self.forwardButton.isImplicitlyDisabled = true
         self.shareButton.isImplicitlyDisabled = true
+        // MARK: Swiftgram
+        self.cloudButton.isImplicitlyDisabled = true
+        self.forwardHideNamesButton.isImplicitlyDisabled = true
+        //
         
         self.deleteButton.button.addTarget(self, action: #selector(self.deleteButtonPressed), for: .touchUpInside)
         self.reportButton.button.addTarget(self, action: #selector(self.reportButtonPressed), for: .touchUpInside)
         self.forwardButton.button.addTarget(self, action: #selector(self.forwardButtonPressed), for: .touchUpInside)
+        // MARK: Swiftgram
+        self.cloudButton.button.addTarget(self, action: #selector(self.cloudButtonPressed), for: .touchUpInside)
+        self.forwardHideNamesButton.button.addTarget(self, action: #selector(self.forwardHideNamesButtonPressed), for: .touchUpInside)
+        //
         self.shareButton.button.addTarget(self, action: #selector(self.shareButtonPressed), for: .touchUpInside)
         self.tagButton.button.addTarget(self, action: #selector(self.tagButtonPressed), for: .touchUpInside)
         self.tagEditButton.button.addTarget(self, action: #selector(self.tagButtonPressed), for: .touchUpInside)
@@ -270,6 +320,10 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
     
     private func updateActions() {
         self.forwardButton.isEnabled = self.selectedMessages.count != 0
+        // MARK: Swiftgram
+        self.cloudButton.isEnabled = self.forwardButton.isEnabled
+        self.forwardHideNamesButton.isEnabled = self.forwardButton.isEnabled
+        //
         
         if self.selectedMessages.isEmpty {
             self.actions = nil
@@ -297,7 +351,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
     }
     
     @objc private func deleteButtonPressed() {
-        self.interfaceInteraction?.deleteSelectedMessages(self.deleteButton)
+        self.interfaceInteraction?.deleteSelectedMessages(self.deleteButton.menuSourceView)
     }
     
     @objc private func reportButtonPressed() {
@@ -311,7 +365,30 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         if let actions = self.actions, actions.isCopyProtected {
             self.interfaceInteraction?.displayCopyProtectionTip(self.forwardButton, false)
         } else if !self.forwardButton.isImplicitlyDisabled {
-            self.interfaceInteraction?.forwardSelectedMessages()
+            self.interfaceInteraction?.forwardSelectedMessages(nil)
+        }
+    }
+    
+    // MARK: Swiftgram
+    @objc private func cloudButtonPressed() {
+        if let _ = self.presentationInterfaceState?.renderedPeer?.peer as? TelegramSecretChat {
+            return
+        }
+        if let actions = self.actions, actions.isCopyProtected {
+            self.interfaceInteraction?.displayCopyProtectionTip(self.cloudButton, false)
+        } else {
+            self.interfaceInteraction?.forwardSelectedMessages("toCloud")
+        }
+    }
+
+    @objc private func forwardHideNamesButtonPressed() {
+        if let _ = self.presentationInterfaceState?.renderedPeer?.peer as? TelegramSecretChat {
+            return
+        }
+        if let actions = self.actions, actions.isCopyProtected {
+            self.interfaceInteraction?.displayCopyProtectionTip(self.forwardHideNamesButton, false)
+        } else {
+            self.interfaceInteraction?.forwardSelectedMessages("hideNames")
         }
     }
     
@@ -465,6 +542,9 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
             self.deleteButton.isEnabled = false
             self.reportButton.isEnabled = false
             self.forwardButton.isImplicitlyDisabled = !actions.options.contains(.forward)
+            // MARK: Swiftgram
+            self.cloudButton.isImplicitlyDisabled = self.forwardButton.isImplicitlyDisabled
+            self.forwardHideNamesButton.isImplicitlyDisabled = self.forwardButton.isImplicitlyDisabled
             
             if self.peerMedia {
                 self.deleteButton.isEnabled = !actions.options.intersection([.deleteLocally, .deleteGlobally]).isEmpty
@@ -504,6 +584,9 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
             self.tagEditButton.isHidden = true
             self.tagButton.isHidden = true
             self.tagEditButton.isHidden = true
+            // MARK: Swiftgram
+            self.cloudButton.isImplicitlyDisabled = self.forwardButton.isImplicitlyDisabled
+            self.forwardHideNamesButton.isImplicitlyDisabled = self.forwardButton.isImplicitlyDisabled
         }
         
         if self.reportButton.isHidden || (self.peerMedia && self.deleteButton.isHidden && self.reportButton.isHidden) {
@@ -526,7 +609,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
             tagButton = self.tagEditButton
         }
         
-        let buttons: [GlassButtonView]
+        var buttons: [GlassButtonView] = []
         if self.reportButton.isHidden {
             if let tagButton {
                 buttons = [
@@ -578,7 +661,22 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
             }
         }
         
+        buttons = self.rgArrangeExtraButtons(buttons) // RAY: see the properties
+
         let buttonSize = CGSize(width: 40.0, height: 40.0)
+
+        // MARK: Swiftgram
+        reportButton.isHidden = true
+        buttons = [
+            self.deleteButton,
+            self.reportButton,
+            tagButton ?? self.tagButton,
+            self.shareButton,
+            self.cloudButton,
+            self.forwardHideNamesButton,
+            self.forwardButton
+        ].filter { !$0.isHidden }
+        //
         
         let availableWidth = width - leftInset - rightInset
         let spacing: CGFloat = floor((availableWidth - buttonSize.width * CGFloat(buttons.count)) / CGFloat(buttons.count - 1))
@@ -615,5 +713,70 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
     
     override public func minimalHeight(interfaceState: ChatPresentationInterfaceState, metrics: LayoutMetrics) -> CGFloat {
         return defaultHeight(metrics: metrics)
+    }
+}
+
+// RAY: the selection panel's extra buttons «В Избранное» / «Переслать без автора» (W5-SG). Off = the
+// buttons stay hidden and out of the row: upstream layout. The action itself is RGExtras' handler.
+extension ChatMessageSelectionInputPanelNode {
+    fileprivate func rgSetupExtraButtons() {
+        self.rgCloudButton.icon = "Chat/Context Menu/Fave"
+        self.rgCloudButton.isAccessibilityElement = true
+        self.rgCloudButton.accessibilityLabel = RGAppStrings.Extras.Selection.saveToCloud
+        self.rgCloudButton.isHidden = true
+        self.rgForwardWithoutAuthorButton.icon = "Chat/Input/Accessory Panels/ForwardSettingsIcon"
+        self.rgForwardWithoutAuthorButton.isAccessibilityElement = true
+        self.rgForwardWithoutAuthorButton.accessibilityLabel = RGAppStrings.Extras.Selection.forwardWithoutAuthor
+        self.rgForwardWithoutAuthorButton.isHidden = true
+        self.view.addSubview(self.rgCloudButton)
+        self.view.addSubview(self.rgForwardWithoutAuthorButton)
+        self.rgCloudButton.button.addTarget(self, action: #selector(self.rgCloudButtonPressed), for: .touchUpInside)
+        self.rgForwardWithoutAuthorButton.button.addTarget(self, action: #selector(self.rgForwardWithoutAuthorButtonPressed), for: .touchUpInside)
+    }
+
+    /// The row with the extra buttons right before «Переслать», enabled like it.
+    fileprivate func rgArrangeExtraButtons(_ buttons: [GlassButtonView]) -> [GlassButtonView] {
+        let isSecretChat = self.presentationInterfaceState?.renderedPeer?.peer is TelegramSecretChat
+        let isShown = RGExtrasPolicy.showsSelectionPanelButtons && !isSecretChat && !self.peerMedia
+        self.rgCloudButton.isHidden = !isShown
+        self.rgForwardWithoutAuthorButton.isHidden = !isShown
+        if !isShown {
+            return buttons
+        }
+        for button in [self.rgCloudButton, self.rgForwardWithoutAuthorButton] {
+            button.isEnabled = self.forwardButton.isEnabled
+            button.isImplicitlyDisabled = self.forwardButton.isImplicitlyDisabled
+        }
+        var result = buttons
+        // RAY: as in Swiftgram (W6-SGD), the two buttons take the place of «Пожаловаться», which stays in the
+        // message menu. Upstream decides its visibility again at the start of every layout pass.
+        self.reportButton.isHidden = true
+        result.removeAll(where: { $0 === self.reportButton })
+        let index = result.firstIndex(where: { $0 === self.forwardButton }) ?? result.count
+        result.insert(contentsOf: [self.rgCloudButton, self.rgForwardWithoutAuthorButton], at: index)
+        return result
+    }
+
+    @objc fileprivate func rgCloudButtonPressed() {
+        self.rgPerformExtraAction(.saveToCloud, sourceView: self.rgCloudButton)
+    }
+
+    @objc fileprivate func rgForwardWithoutAuthorButtonPressed() {
+        self.rgPerformExtraAction(.forwardWithoutAuthor, sourceView: self.rgForwardWithoutAuthorButton)
+    }
+
+    private func rgPerformExtraAction(_ action: RGExtrasSelectionAction, sourceView: UIView) {
+        if self.presentationInterfaceState?.renderedPeer?.peer is TelegramSecretChat {
+            return
+        }
+        if let actions = self.actions, actions.isCopyProtected {
+            self.interfaceInteraction?.displayCopyProtectionTip(sourceView, false)
+            return
+        }
+        guard let context = self.context, !self.selectedMessages.isEmpty, !self.forwardButton.isImplicitlyDisabled else {
+            return
+        }
+        RGExtrasUIHooks.performSelectionAction(action, context: context, messageIds: Array(self.selectedMessages))
+        self.interfaceInteraction?.cancelMessageSelection(.animated(duration: 0.4, curve: .spring))
     }
 }

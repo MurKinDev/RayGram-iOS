@@ -185,7 +185,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>RayGram</string>
+	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -309,6 +309,7 @@
 		<string>location</string>
 		<string>remote-notification</string>
 		<string>voip</string>
+		<string>screen-capture</string>
 	</array>
 	<key>UIDeviceFamily</key>
 	<array>

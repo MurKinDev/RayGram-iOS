@@ -1,5 +1,9 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 
+sgdeps = [
+    "//Raygram/RGSimpleSettings:RGSimpleSettings"
+]
+
 swift_library(
     name = "ChatMessageInteractiveMediaNode",
     module_name = "ChatMessageInteractiveMediaNode",
@@ -9,10 +13,11 @@ swift_library(
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgdeps + [ # MARK: Swiftgram
+        "//submodules/ShimmerEffect",
+        # RAY: RayGram (W2-3)
+        "//Raygram/RGHooks:RGHooks",
         "//submodules/AsyncDisplayKit",
-        "//submodules/LottieSettings:LottieSettings",
-        "//submodules/Postbox",
         "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/Display",
         "//submodules/ComponentFlow",
@@ -46,6 +51,7 @@ swift_library(
         "//submodules/Utils/RangeSet",
         "//submodules/MediaResources",
         "//submodules/UIKitRuntimeUtils",
+        "//submodules/TelegramUI/Components/GlassBackgroundComponent",
     ],
     visibility = [
         "//visibility:public",

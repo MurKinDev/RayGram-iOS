@@ -1,0 +1,28 @@
+// ==RayGramPlugin==
+// @id org.raygram.examples.hello
+// @name Hello, RayGram
+// @version 1.0.0
+// @description A local-only plugin with settings and a console.
+// ==/RayGramPlugin==
+
+// Make the first entry visible from the plugin's Console screen.
+definePlugin({
+    onLoad() {
+        const count = rg.storage.get('loads', 0) + 1;
+        rg.storage.set('loads', count);
+        console.info(`Loaded ${count} time(s).`);
+    },
+    createSettings() {
+        const { Header, Switch, Input, Text } = rg.ui.settings;
+        return [
+            Header('Greeting'),
+            Switch({ key: 'greet', text: 'Enable greeting', default: true }),
+            Input({ key: 'name', text: 'Name', default: 'RayGram' }),
+            Text({ text: 'Write greeting to console', onClick() {
+                if (rg.settings.get('greet', true)) {
+                    console.info(`Hello, ${rg.settings.get('name', 'RayGram')}!`);
+                }
+            } })
+        ];
+    }
+});

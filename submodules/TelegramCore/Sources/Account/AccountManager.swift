@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 import MtProtoKit
 
 private enum AccountKind {
@@ -140,9 +140,6 @@ private var declaredEncodables: Void = {
     declareEncodable(SourceReferenceMessageAttribute.self, f: { SourceReferenceMessageAttribute(decoder: $0) })
     declareEncodable(SourceAuthorInfoMessageAttribute.self, f: { SourceAuthorInfoMessageAttribute(decoder: $0) })
     declareEncodable(EditedMessageAttribute.self, f: { EditedMessageAttribute(decoder: $0) })
-    declareEncodable(DeletedMessageAttribute.self, f: { DeletedMessageAttribute(decoder: $0) })
-    declareEncodable(EditHistoryVersion.self, f: { EditHistoryVersion(decoder: $0) })
-    declareEncodable(EditedMessageHistoryAttribute.self, f: { EditedMessageHistoryAttribute(decoder: $0) })
     declareEncodable(ReplyMarkupMessageAttribute.self, f: { ReplyMarkupMessageAttribute(decoder: $0) })
     declareEncodable(OutgoingChatContextResultMessageAttribute.self, f: { OutgoingChatContextResultMessageAttribute(decoder: $0) })
     declareEncodable(HttpReferenceMediaResource.self, f: { HttpReferenceMediaResource(decoder: $0) })
@@ -174,6 +171,7 @@ private var declaredEncodables: Void = {
     declareEncodable(SynchronizeRecentlyUsedMediaOperation.self, f: { SynchronizeRecentlyUsedMediaOperation(decoder: $0) })
     declareEncodable(SynchronizeLocalizationUpdatesOperation.self, f: { SynchronizeLocalizationUpdatesOperation(decoder: $0) })
     declareEncodable(ChannelMessageStateVersionAttribute.self, f: { ChannelMessageStateVersionAttribute(decoder: $0) })
+    declareEncodable(DeferredCloudIdMessageAttribute.self, f: { DeferredCloudIdMessageAttribute(decoder: $0) })
     declareEncodable(PeerGroupMessageStateVersionAttribute.self, f: { PeerGroupMessageStateVersionAttribute(decoder: $0) })
     declareEncodable(CachedSecretChatData.self, f: { CachedSecretChatData(decoder: $0) })
     declareEncodable(AuthorSignatureMessageAttribute.self, f: { AuthorSignatureMessageAttribute(decoder: $0) })
@@ -189,6 +187,7 @@ private var declaredEncodables: Void = {
     declareEncodable(SynchronizeAppLogEventsOperation.self, f: { SynchronizeAppLogEventsOperation(decoder: $0) })
     declareEncodable(TelegramMediaPoll.self, f: { TelegramMediaPoll(decoder: $0) })
     declareEncodable(TelegramMediaUnsupported.self, f: { TelegramMediaUnsupported(decoder: $0) })
+    declareEncodable(TelegramMediaWidget.self, f: { TelegramMediaWidget(decoder: $0) })
     declareEncodable(EmojiKeywordCollectionInfo.self, f: { EmojiKeywordCollectionInfo(decoder: $0) })
     declareEncodable(EmojiKeywordItem.self, f: { EmojiKeywordItem(decoder: $0) })
     declareEncodable(SynchronizeEmojiKeywordsOperation.self, f: { SynchronizeEmojiKeywordsOperation(decoder: $0) })
@@ -226,6 +225,7 @@ private var declaredEncodables: Void = {
     declareEncodable(AuthSessionInfoAttribute.self, f: { AuthSessionInfoAttribute(decoder: $0) })
     declareEncodable(TranslationMessageAttribute.self, f: { TranslationMessageAttribute(decoder: $0) })
     declareEncodable(TranslationMessageAttribute.Additional.self, f: { TranslationMessageAttribute.Additional(decoder: $0) })
+    declareEncodable(QuickTranslationMessageAttribute.self, f: { QuickTranslationMessageAttribute(decoder: $0) }) // MARK: Swiftgram
     declareEncodable(SynchronizeAutosaveItemOperation.self, f: { SynchronizeAutosaveItemOperation(decoder: $0) })
     declareEncodable(TelegramMediaStory.self, f: { TelegramMediaStory(decoder: $0) })
     declareEncodable(SynchronizeViewStoriesOperation.self, f: { SynchronizeViewStoriesOperation(decoder: $0) })
@@ -253,6 +253,8 @@ private var declaredEncodables: Void = {
     declareEncodable(ScheduledRepeatAttribute.self, f: { ScheduledRepeatAttribute(decoder: $0) })
     declareEncodable(SummarizationMessageAttribute.self, f: { SummarizationMessageAttribute(decoder: $0) })
     declareEncodable(GuestChatMessageAttribute.self, f: { GuestChatMessageAttribute(decoder: $0) })
+    // RAY: features declare their own attributes before any Postbox opens (RGMessageAttributeHooks)
+    rgDeclareFeatureEncodables()
     return
 }()
 
@@ -271,7 +273,9 @@ public func performAppGroupUpgrades(appGroupPath: String, rootPath: String) {
         if let items = FileManager.default.enumerator(at: URL(fileURLWithPath: appGroupPath), includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants], errorHandler: nil) {
             let allowedDirectories: [String] = [
                 "telegram-data",
-                "Library"
+                "Library",
+                // RAY: RGCore keeps settings and the extension inbox in <appGroup>/raygram
+                "raygram"
             ]
 
             for url in items {
@@ -370,6 +374,8 @@ public func currentAccount(allocateIfNotExists: Bool, networkArguments: NetworkI
 
 public func logoutFromAccount(id: AccountRecordId, accountManager: AccountManager<TelegramAccountManagerTypes>, alreadyLoggedOutRemotely: Bool) -> Signal<Void, NoError> {
     Logger.shared.log("AccountManager", "logoutFromAccount \(id)")
+    // RAY: the record is dropped right away here, cleanupAccount never runs (RGAccountHooks.accountWillBeRemoved)
+    if alreadyLoggedOutRemotely { rgAccountWillBeRemoved(id: id) }
     return accountManager.transaction { transaction -> Void in
         transaction.updateRecord(id, { current in
             if alreadyLoggedOutRemotely {
@@ -451,32 +457,51 @@ public func managedCleanupAccounts(networkArguments: NetworkInitializationArgume
                 disposable.set(cleanupAccount(networkArguments: networkArguments, accountManager: accountManager, id: id, encryptionParameters: encryptionParameters, attributes: attributes, rootPath: rootPath, auxiliaryMethods: auxiliaryMethods).start())
             }
             
-            var validPaths = Set<String>()
-            for record in view.records {
-                if let temporarySessionId = record.temporarySessionId, temporarySessionId != currentTemporarySessionId {
-                    continue
-                }
-                validPaths.insert("\(accountRecordIdPathName(record.id))")
-            }
-            if let record = view.currentAuthAccount {
-                validPaths.insert("\(accountRecordIdPathName(record.id))")
-            }
-            
-            DispatchQueue.global(qos: .utility).async {
-                if let files = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: rootPath), includingPropertiesForKeys: [], options: []) {
-                    for url in files {
-                        if url.lastPathComponent.hasPrefix("account-") {
-                            if !validPaths.contains(url.lastPathComponent) {
-                                try? FileManager.default.removeItem(at: url)
-                            }
-                        }
-                    }
-                }
-            }
+            let _ = removeUnusedAccountDirectories(accountManager: accountManager, rootPath: rootPath, currentTemporarySessionId: currentTemporarySessionId).start()
         })
         
         return ActionDisposable {
             disposable.dispose()
+        }
+    }
+}
+
+// Removes the account directories under rootPath that no record and no current auth use. Which ones are unused is read
+// in the same transaction that lists them, not taken from the records view that triggered the cleanup: on a fresh
+// install that view predates the auth record, whose postbox directory can exist by the time a deferred deletion runs.
+// Deleting it under the open login postbox makes the account reopen empty right after sign-in, which sends the app back
+// to the welcome screen: a race that can produce #176 (found by reading the code; the report's log was not analysed).
+// Record ids are never reused, so a directory found unused stays unused until it is removed.
+func removeUnusedAccountDirectories(accountManager: AccountManager<TelegramAccountManagerTypes>, rootPath: String, currentTemporarySessionId: Int64) -> Signal<Never, NoError> {
+    return accountManager.transaction { transaction -> [URL] in
+        var validPaths = Set<String>()
+        for record in transaction.getRecords() {
+            if let temporarySessionId = record.temporarySessionId, temporarySessionId != currentTemporarySessionId {
+                continue
+            }
+            validPaths.insert(accountRecordIdPathName(record.id))
+        }
+        if let record = transaction.getCurrentAuth() {
+            validPaths.insert(accountRecordIdPathName(record.id))
+        }
+        
+        guard let files = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: rootPath), includingPropertiesForKeys: [], options: []) else {
+            return []
+        }
+        return files.filter { url in
+            return url.lastPathComponent.hasPrefix("account-") && !validPaths.contains(url.lastPathComponent)
+        }
+    }
+    |> mapToSignal { unusedPaths -> Signal<Never, NoError> in
+        return Signal { subscriber in
+            Queue.concurrentBackgroundQueue().async {
+                for url in unusedPaths {
+                    Logger.shared.log("managedCleanupAccounts", "removing unused \(url.lastPathComponent)")
+                    try? FileManager.default.removeItem(at: url)
+                }
+                subscriber.putCompletion()
+            }
+            return EmptyDisposable
         }
     }
 }
@@ -523,6 +548,8 @@ private func cleanupAccount(networkArguments: NetworkInitializationArguments, ac
                         break
                     }
                     account.shouldBeServiceTaskMaster.set(.single(.never))
+                    // RAY: the account is gone for good (RGAccountHooks.accountWillBeRemoved)
+                    rgAccountWillBeRemoved(id: id)
                     return accountManager.transaction { transaction -> Void in
                         transaction.updateRecord(id, { _ in
                             return nil

@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 import MtProtoKit
 
 private typealias SignalKitTimer = SwiftSignalKit.Timer
@@ -82,7 +82,10 @@ func managedAutoremoveMessageOperations(network: Network, postbox: Postbox, isRe
                     Logger.shared.log("Autoremove", "Performing autoremove for \(entry.messageId), isRemove: \(isRemove)")
 
                     if let message = transaction.getMessage(entry.messageId) {
-                        if message.id.peerId.namespace == Namespaces.Peer.SecretChat || isRemove {
+                        // RAY: features may keep a self-destructing message (RGUpdateHooks.messagesWillBeDeleted)
+                        if rgKeepsMessage(message.id, source: .autoremoveTimer, transaction: transaction, accountPeerId: nil) {
+                            transaction.clearTimestampBasedAttribute(id: entry.messageId, tag: tag)
+                        } else if message.id.peerId.namespace == Namespaces.Peer.SecretChat || isRemove {
                             _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [entry.messageId])
                         } else {
                             transaction.updateMessage(message.id, update: { currentMessage in
@@ -91,18 +94,16 @@ func managedAutoremoveMessageOperations(network: Network, postbox: Postbox, isRe
                                     storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
                                 }
                                 var updatedMedia = currentMessage.media
-                                if !RayGramSettings.saveExpiringMedia {
-                                    for i in 0 ..< updatedMedia.count {
-                                        if let _ = updatedMedia[i] as? TelegramMediaImage {
-                                            updatedMedia[i] = TelegramMediaExpiredContent(data: .image)
-                                        } else if let file = updatedMedia[i] as? TelegramMediaFile {
-                                            if file.isInstantVideo {
-                                                updatedMedia[i] = TelegramMediaExpiredContent(data: .videoMessage)
-                                            } else if file.isVoice {
-                                                updatedMedia[i] = TelegramMediaExpiredContent(data: .voiceMessage)
-                                            } else {
-                                                updatedMedia[i] = TelegramMediaExpiredContent(data: .file)
-                                            }
+                                for i in 0 ..< updatedMedia.count {
+                                    if let _ = updatedMedia[i] as? TelegramMediaImage {
+                                        updatedMedia[i] = TelegramMediaExpiredContent(data: .image)
+                                    } else if let file = updatedMedia[i] as? TelegramMediaFile {
+                                        if file.isInstantVideo {
+                                            updatedMedia[i] = TelegramMediaExpiredContent(data: .videoMessage)
+                                        } else if file.isVoice {
+                                            updatedMedia[i] = TelegramMediaExpiredContent(data: .voiceMessage)
+                                        } else {
+                                            updatedMedia[i] = TelegramMediaExpiredContent(data: .file)
                                         }
                                     }
                                 }
@@ -174,9 +175,9 @@ func managedAutoexpireStoryOperations(network: Network, postbox: Postbox) -> Sig
             |> suspendAwareDelay(delay, queue: Queue.concurrentDefaultQueue())
             |> then(postbox.transaction { transaction -> Void in
                 var idsByPeerId: [PeerId: [Int32]] = [:]
-                let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970 + timeOffset)
+                let belowTimestamp = Int32(clamping: Int64(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970 + timeOffset) + 3)
                 
-                for id in transaction.getExpiredStoryIds(belowTimestamp: timestamp + 3) {
+                for id in transaction.getExpiredStoryIds(belowTimestamp: belowTimestamp) {
                     if idsByPeerId[id.peerId] == nil {
                         idsByPeerId[id.peerId] = [id.id]
                     } else {

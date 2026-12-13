@@ -17,8 +17,9 @@ public final class AuthorizationSequenceCodeEntryController: ViewController {
     private var validLayout: ContainerViewLayout?
     
     private let sharedContext: SharedAccountContext
-    private let strings: PresentationStrings
-    private let theme: PresentationTheme
+    private let presentationData: PresentationData
+    private var strings: PresentationStrings { self.presentationData.strings }
+    private var theme: PresentationTheme { self.presentationData.theme }
     
     public var loginWithCode: ((String) -> Void)?
     public var signInWithApple: (() -> Void)?
@@ -50,8 +51,9 @@ public final class AuthorizationSequenceCodeEntryController: ViewController {
     
     public init(sharedContext: SharedAccountContext, presentationData: PresentationData, back: @escaping () -> Void) {
         self.sharedContext = sharedContext
-        self.strings = presentationData.strings
-        self.theme = presentationData.theme
+        self.presentationData = presentationData
+        let strings = presentationData.strings
+        let theme = presentationData.theme
         
         super.init(navigationBarPresentationData: NavigationBarPresentationData(theme: AuthorizationSequenceController.navigationBarTheme(theme), strings: NavigationBarStrings(presentationStrings: strings)))
         
@@ -60,7 +62,6 @@ public final class AuthorizationSequenceCodeEntryController: ViewController {
         self.hasActiveInput = true
         
         self.statusBar.statusBarStyle = theme.intro.statusBarStyle.style
-                
         self.attemptNavigation = { _ in
             return false
         }
@@ -261,6 +262,9 @@ public final class AuthorizationSequenceCodeEntryController: ViewController {
     }
     
     private func continueWithCode(_ code: String) {
+        guard !self.inProgress else {
+            return
+        }
         self.loginWithCode?(code)
     }
     
@@ -270,7 +274,9 @@ public final class AuthorizationSequenceCodeEntryController: ViewController {
 }
 
 func addTemporaryKeyboardSnapshotView(navigationController: NavigationController, layout: ContainerViewLayout, local: Bool = false) {
-    if case .compact = layout.metrics.widthClass, let statusBarHost = navigationController.statusBarHost {
+    // Phone layouts only: iPhone Duo's unfolded landscape is regular width but has the docked phone keyboard.
+    // Exactly `.compact` on every other device.
+    if !layout.presentsFloatingPanels, let statusBarHost = navigationController.statusBarHost {
         if let keyboardView = statusBarHost.keyboardView {
             keyboardView.layer.removeAllAnimations()
             if let snapshotView = keyboardView.snapshotView(afterScreenUpdates: false) {

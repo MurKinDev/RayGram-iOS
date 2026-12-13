@@ -49,6 +49,7 @@ swift_library(
         "//submodules/TelegramUI/Components/GlassBackgroundComponent",
         "//submodules/TelegramUI/Components/SubcodecAnimationCacheImpl:SubcodecAnimationCacheImpl",
         "//submodules/TelegramUI/Components/SubcodecMultiAnimationRendererImpl:SubcodecMultiAnimationRendererImpl",
+        "//Raygram/RGSimpleSettings:RGSimpleSettings",
     ],
     visibility = [
         "//visibility:public",

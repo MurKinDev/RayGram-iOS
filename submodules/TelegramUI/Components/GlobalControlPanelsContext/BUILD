@@ -14,6 +14,8 @@ swift_library(
         "//submodules/TelegramCore",
         "//submodules/TelegramStringFormatting",
         "//submodules/AccountContext",
+        # RAY: Swiftgram-parity settings (W5-SG)
+        "//Raygram/Features/Shared:RGFeaturesShared",
         "//submodules/TelegramUIPreferences",
         "//submodules/TelegramCallsUI",
         "//submodules/Display",

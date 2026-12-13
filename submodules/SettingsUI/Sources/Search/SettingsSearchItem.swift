@@ -15,6 +15,8 @@ import ChatListSearchItemHeader
 import EdgeEffect
 import ComponentFlow
 import ComponentDisplayAdapters
+// RAY: RayGram tile for RayGram search results
+import RGSettingsMenu
 
 extension SettingsSearchableItemIcon {
     func image() -> UIImage? {
@@ -71,6 +73,9 @@ extension SettingsSearchableItemIcon {
                 return PresentationResourcesSettings.premiumGift
             case .powerSaving:
                 return PresentationResourcesSettings.powerSaving
+            case .raygram:
+                // RAY: the «RayGram» tile from RGSettingsMenu
+                return rgSettingsTileIcon()
         }
     }
 }

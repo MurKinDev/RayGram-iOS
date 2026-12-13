@@ -5,13 +5,15 @@ swift_library(
     module_name = "GiftViewScreen",
     srcs = glob([
         "Sources/**/*.swift",
-    ]),
+    ]) + [
+        # RAY: menu items of a gift's screen (RGGiftViewHooks, fake gifts), owned by W4-1
+        "//Raygram/Features/ProfileExport:GiftViewScreenHookSources",
+    ],
     copts = [
         "-warnings-as-errors",
     ],
     deps = [
         "//submodules/AsyncDisplayKit",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/Display",
         "//submodules/TelegramCore",
         "//submodules/SSignalKit/SwiftSignalKit",
@@ -67,10 +69,16 @@ swift_library(
         "//submodules/TelegramUI/Components/Gifts/TableComponent",
         "//submodules/TelegramUI/Components/Gifts/PeerTableCellComponent",
         "//submodules/TelegramUI/Components/AlertComponent",
+        "//submodules/TelegramUI/Components/AlertComponent/AlertCheckComponent",
         "//submodules/TelegramUI/Components/AvatarComponent",
         "//submodules/TelegramUI/Components/AlertComponent/AlertTransferHeaderComponent",
         "//submodules/TelegramUI/Components/AlertComponent/AlertTableComponent",
         "//submodules/TelegramUI/Components/AlertComponent/AlertInputFieldComponent",
+        "//submodules/StatisticsUI",
+        "//submodules/WalletContext",
+        "//submodules/TelegramUI/Components/Wallet/WalletAuthorizationUI",
+        "//submodules/TelegramUI/Components/Wallet/WalletPeerSelectionScreen",
+        "//submodules/PhoneNumberFormat",
         "//submodules/TelegramUI/Components/GlassControls",
         "//submodules/TelegramUI/Components/EdgeEffect",
         "//submodules/Components/ResizableSheetComponent",
@@ -78,6 +86,9 @@ swift_library(
         "//submodules/Speak",
         "//submodules/TextSelectionNode",
         "//submodules/TranslateUI",
+        # RAY: RGHookPoint and ContextMenuItem for RGGiftViewHooks
+        "//Raygram/RGCore:RGCore",
+        "//submodules/ContextUI:ContextUI",
     ],
     visibility = [
         "//visibility:public",

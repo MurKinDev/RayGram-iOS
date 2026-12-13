@@ -1,4 +1,4 @@
-load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library", "swift_test")
 
 swift_library(
     name = "MediaPickerUI",
@@ -10,11 +10,10 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//Raygram/RGStrings:RGStrings", # MARK: Swiftgram
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/Display:Display",
-        "//submodules/Postbox:Postbox",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/TelegramPresentationData:TelegramPresentationData",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
@@ -62,8 +61,37 @@ swift_library(
         "//submodules/TelegramUI/Components/LottieComponent",
         "//submodules/TelegramUI/Components/AlertComponent",
         "//submodules/Components/BundleIconComponent",
+        "//submodules/TelegramUI/Components/ChatMediaSend",
+        "//submodules/TelegramUI/Components/MediaGrid",
+        "//submodules/TelegramUI/Components/MediaGridPhotoLibrary",
+        "//Raygram/RGSimpleSettings:RGSimpleSettings",
+        # RAY: SG-F5 and «Send as a round video» settings.
+        "//Raygram/RGCore:RGCore",
+        "//Raygram/Features/CameraMasks:RGCameraPipeline",
     ],
     visibility = [
         "//visibility:public",
+    ],
+)
+
+swift_test(
+    name = "MediaGroupsContextMenuLayoutTests",
+    srcs = [
+        "Sources/MediaGroupsContextMenuLayout.swift",
+        "Tests/MediaGroupsContextMenuLayoutTests.swift",
+    ],
+    copts = [
+        "-warnings-as-errors",
+    ],
+)
+
+swift_test(
+    name = "MediaPickerGridCellDecorationsTests",
+    srcs = [
+        "Sources/MediaPickerGridCellDecorations.swift",
+        "Tests/MediaPickerGridCellDecorationsTests.swift",
+    ],
+    copts = [
+        "-warnings-as-errors",
     ],
 )

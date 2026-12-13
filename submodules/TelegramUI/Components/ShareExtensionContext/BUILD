@@ -5,21 +5,31 @@ swift_library(
     module_name = "ShareExtensionContext",
     srcs = glob([
         "Sources/**/*.swift",
-    ]),
+    ]) + [
+        # RAY: RayGram core and the shared part of the features
+        "//Raygram/RGHooks:ShareExtensionHookSources",
+    ],
     copts = [
         "-warnings-as-errors",
     ],
     deps = [
+        "//Raygram/RGSimpleSettings:RGSimpleSettings", # MARK: Swiftgram
+        # RAY: RayGram core and the shared part of the features
+        "//Raygram/RGCore:RGCore",
+        "//Raygram/Features/Shared:RGFeaturesShared",
+        # RAY: outgoing photo size, quality and watermark (RGShareExtensionPhotos.swift)
+        "//submodules/ImageCompression:ImageCompression",
+        "//Raygram/Features/CameraMasks:RGCameraPipeline",
         "//submodules/AsyncDisplayKit",
         "//submodules/Display",
         "//submodules/TelegramCore",
         "//submodules/PasscodeCore",
         "//submodules/SSignalKit/SwiftSignalKit",
-        "//submodules/Postbox",
         "//submodules/TelegramPresentationData",
         "//submodules/TelegramUIPreferences",
         "//submodules/AccountContext",
         "//submodules/ShareController",
+        "//submodules/TelegramUI/Components/ShareScreen",
         "//submodules/LegacyUI",
         "//submodules/PeerInfoUI",
         "//submodules/ShareItems",
@@ -28,6 +38,7 @@ swift_library(
         "//submodules/PasscodeUI",
         "//submodules/OpenSSLEncryptionProvider",
         "//submodules/AppLock",
+        "//submodules/AppLockState",
         "//submodules/OverlayStatusController",
         "//submodules/PresentationDataUtils",
         "//submodules/ChatImportUI",
@@ -45,7 +56,9 @@ swift_library(
         "//submodules/TelegramUI/Components/PeerSelectionController",
         "//submodules/TelegramUI/Components/ContextMenuScreen",
         "//submodules/TelegramUI/Components/ContextControllerImpl",
-        "//submodules/TelegramUI/Components/NavigationBarImpl",
+        "//submodules/TelegramUI/Components/NavigationBarNode",
+        "//submodules/TelegramUI/Components/AlertComponent",
+        "//submodules/ComponentFlow",
     ],
     visibility = [
         "//visibility:public",

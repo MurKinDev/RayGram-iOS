@@ -1,18 +1,34 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
+load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
+
+# MARK: Swiftgram
+sgsrcs = [
+    "//Raygram/RGGalleryUIExtensions:RGGalleryUIExtensions",
+]
+
+sgdeps = [
+    "//Raygram/RGSimpleSettings:RGSimpleSettings"
+]
+#
 
 swift_library(
     name = "GalleryUI",
     module_name = "GalleryUI",
-    srcs = glob([
+    srcs = sgsrcs + glob([ # MARK: Swiftgram
 		"Sources/**/*.swift",
     ]),
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgdeps + [ # MARK: Swiftgram
+        # RAY: RayGram hook points
+        "//Raygram/RGCore:RGCore",
+        "//Raygram/RGHooks:RGHooks",
+        # RAY: Swiftgram-parity settings (W5-SG)
+        "//Raygram/Features/Shared:RGFeaturesShared",
         "//submodules/UrlWhitelist",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/Display:Display",
         "//submodules/Postbox:Postbox",
@@ -24,7 +40,6 @@ swift_library(
         "//submodules/WebsiteType:WebsiteType",
         "//submodules/ScreenCaptureDetection:ScreenCaptureDetection",
         "//submodules/OpenInExternalAppUI:OpenInExternalAppUI",
-        "//submodules/ShareController:ShareController",
         "//submodules/SwipeToDismissGesture:SwipeToDismissGesture",
         "//submodules/CheckNode:CheckNode",
         "//submodules/AppBundle:AppBundle",
@@ -78,6 +93,37 @@ swift_library(
         "//submodules/TelegramUI/Components/GlassControls",
         "//submodules/TelegramUI/Components/VideoPlaybackControlsComponent",
         "//submodules/UIKitRuntimeUtils",
+    ],
+    visibility = [
+        "//visibility:public",
+    ],
+)
+
+swift_library(
+    name = "GalleryUITestsLib",
+    testonly = True,
+    srcs = glob([
+        "Tests/**/*.swift",
+    ]),
+    deps = [
+        ":GalleryUI",
+    ],
+)
+
+# The runner MUST pin a real device/OS: the default runner picks an invalid
+# device and the test process exits 15.
+ios_test_runner(
+    name = "GalleryUITestRunner",
+    device_type = "iPhone 17",
+    os_version = "26.5",
+)
+
+ios_unit_test(
+    name = "GalleryUITests",
+    minimum_os_version = "15.0",
+    runner = ":GalleryUITestRunner",
+    deps = [
+        ":GalleryUITestsLib",
     ],
     visibility = [
         "//visibility:public",

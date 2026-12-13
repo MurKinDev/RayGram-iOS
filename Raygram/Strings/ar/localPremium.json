@@ -1,0 +1,21 @@
+{
+  "localPremium.dataCenter": "مركز البيانات",
+  "localPremium.dataCenterInfo": "مركز البيانات الذي يخدم الحساب ومدينته في الملفات الشخصية",
+  "localPremium.highQualityStories": "قصص بجودة عالية",
+  "localPremium.highQualityStoriesInfo": "تُفتح القصص بأعلى جودة متاحة، كما مع Telegram Premium",
+  "localPremium.master": "Telegram Premium",
+  "localPremium.masterInfo": "تعمل ميزات بريميوم على هذا الجهاز دون اشتراك: النجمة، حالة الإيموجي، الحدود المضاعفة، الملصقات والإيموجي المميزة، أقسام الخصوصية، ألوان الاسم والملف الشخصي، حفظ القصص والجودة العالية",
+  "localPremium.profile.rayMode": "وضع الشبح في هذه المحادثة",
+  "localPremium.profile.registrationDate": "تاريخ التسجيل",
+  "localPremium.rayMode.changed": "وضع الشبح: {status}",
+  "localPremium.rayMode.header": "وضع الشبح لهذه المحادثة",
+  "localPremium.rayMode.statusDefault": "افتراضي",
+  "localPremium.rayMode.statusDisabled": "معطّل دائمًا",
+  "localPremium.rayMode.statusEnabled": "مفعّل دائمًا",
+  "localPremium.registrationDate": "تاريخ التسجيل",
+  "localPremium.registrationDateInfo": "الشهر والسنة التقديريان لإنشاء الحساب مع عمره في الملفات الشخصية",
+  "localPremium.similarChannels": "إخفاء القنوات المشابهة",
+  "localPremium.similarChannelsInfo": "بلا قسم «القنوات المشابهة» في ملف القناة وبلا بطاقة توصيات في محادثتها",
+  "localPremium.subtitle": "تيليجرام بريميوم على هذا الجهاز: حالة الإيموجي، الحدود، الملصقات، الخصوصية وألوان الملف الشخصي",
+  "localPremium.title": "بريميوم محلي"
+}

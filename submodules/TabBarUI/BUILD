@@ -1,17 +1,25 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 
+sgdeps = [
+    "//Raygram/RGSimpleSettings:RGSimpleSettings",
+]
+
+sgsrc = [
+    "//Raygram/RGChatListSimpleSettingsSignal:RGSimpleSettingsBoolSignal", # MARK: Swiftgram
+    "//Raygram/RGTabBarHeightModifier:RGTabBarHeightModifier"
+]
+
 swift_library(
     name = "TabBarUI",
     module_name = "TabBarUI",
-    srcs = glob([
+    srcs = sgsrc + glob([
 		"Sources/**/*.swift",
     ]),
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgdeps + [
         "//submodules/AsyncDisplayKit",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/Display",
     	"//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/AnimatedStickerNode",
@@ -20,6 +28,7 @@ swift_library(
         "//submodules/ComponentFlow",
         "//submodules/Components/ComponentDisplayAdapters",
         "//submodules/TelegramUI/Components/TabBarComponent",
+        "//submodules/TelegramUI/Components/TabBarLayout",
         "//submodules/TelegramUI/Components/GlassControls",
     ],
     visibility = [

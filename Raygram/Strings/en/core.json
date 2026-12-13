@@ -1,0 +1,14 @@
+{
+  "core.import.invalidFormat": "This is not a RayGram settings file, or the file is damaged.",
+  "core.import.unsupportedVersion": "This file was made by a newer version of RayGram (format {version}). Update the app to import it.",
+  "core.language.followTelegram": "Same as Telegram",
+  "core.languageNativeName": "English",
+  "core.loginDiagnostics.confirm": "Continue to Share",
+  "core.loginDiagnostics.disclosure": "The report includes event times and login stages, the app version and build, the data center, the network engine, and the category of recognized server errors (RPC).\n\nIt does not include phone numbers, verification codes, passwords, tokens, identifiers, raw requests, or raw logs. Nothing is uploaded automatically. You choose where to share the file.",
+  "core.loginDiagnostics.exportFailed": "Could not prepare the login diagnostics file.",
+  "core.loginDiagnostics.noEvents": "No login diagnostics have been recorded yet.",
+  "core.loginDiagnostics.share": "Share Login Diagnostics",
+  "core.loginDiagnostics.shareFailed": "Could not share the login diagnostics file.",
+  "core.requiresRestart": "Restart required",
+  "core.requiresRestartFooter": "The change applies after RayGram restarts."
+}

@@ -1,3 +1,4 @@
+import RGSimpleSettings
 import Foundation
 import UIKit
 import Photos
@@ -121,11 +122,9 @@ public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, he
             if let width, let height {
                 size = CGSize(width: CGFloat(width), height: CGFloat(height))
             } else {
-                if hd {
-                    size = CGSize(width: 2560.0, height: 2560.0)
-                } else {
-                    size = CGSize(width: 1280.0, height: 1280.0)
-                }
+                // RAY: features may change outgoing photo size (RGOutgoingImageHooks.parameters)
+                let rgMaxSide = RGOutgoingImageHooks.maxSide(hd ? 2560.0 : 1280.0, hd: hd)
+                size = CGSize(width: rgMaxSide, height: rgMaxSide)
             }
             
             var targetSize = PHImageManagerMaximumSize
@@ -170,7 +169,8 @@ public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, he
                                 
                                 let scale = min(1.0, min(size.width / max(1.0, image.size.width), size.height / max(1.0, image.size.height)))
                                 let scaledSize = CGSize(width: floor(image.size.width * scale), height: floor(image.size.height * scale))
-                                let scaledImage = resizedImage(image, for: scaledSize)
+                                // RAY: features may change outgoing photo pixels, e.g. a watermark (RGOutgoingImageHooks.image)
+                                let scaledImage = resizedImage(image, for: scaledSize).map { RGOutgoingImageHooks.transform($0, hd: hd) }
                                 
 #if DEBUG
                                 print("scaled completion \((CACurrentMediaTime() - startTime) * 1000.0) ms")
@@ -182,7 +182,8 @@ public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, he
                                     defer {
                                         EngineTempBox.shared.dispose(tempFile)
                                     }
-                                    if let scaledImage = scaledImage, let data = compressImageToJPEG(scaledImage, quality: 0.6, tempFilePath: tempFile.path) {
+                                    // MARK: Swiftgram + RAY
+                                    if let scaledImage = scaledImage, let data = compressImageToJPEG(scaledImage, quality: RGOutgoingImageHooks.jpegQuality(Float(SGSimpleSettings.shared.outgoingPhotoQuality) / 100.0, hd: hd), tempFilePath: tempFile.path) {
     #if DEBUG
                                         print("compression completion \((CACurrentMediaTime() - startTime) * 1000.0) ms")
     #endif
@@ -192,7 +193,7 @@ public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, he
                                         subscriber.putCompletion()
                                     }
                                 case .jxl:
-                                    if let scaledImage = scaledImage, let data = compressImageToJPEGXL(scaledImage, quality: Int(quality ?? 75)) {
+                                    if let scaledImage = scaledImage, let data = compressImageToJPEGXL(scaledImage, quality: Int(SGSimpleSettings.shared.outgoingPhotoQuality)) {
     #if DEBUG
                                         print("jpegxl compression completion \((CACurrentMediaTime() - startTime) * 1000.0) ms")
     #endif

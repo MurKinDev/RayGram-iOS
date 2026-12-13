@@ -135,34 +135,11 @@ public struct UserLimitsConfiguration: Equatable {
 
 extension UserLimitsConfiguration {
     init(appConfiguration: AppConfiguration, isPremium: Bool) {
-        let isPremium = isPremium || RayGramSettings.localPremium
-        let keySuffix = isPremium ? "_premium" : "_default"
+        let premium = isPremium || RGLocalPremiumSettings.isEnabled
+        let keySuffix = premium ? "_premium" : "_default"
         var defaultValue = UserLimitsConfiguration.defaultValue
-        if isPremium {
-            defaultValue.maxPinnedChatCount = 10
+        if premium {
             defaultValue.maxPinnedSavedChatCount = 100
-            defaultValue.maxArchivedPinnedChatCount = 100
-            defaultValue.maxChannelsCount = 1000
-            defaultValue.maxPublicLinksCount = 20
-            defaultValue.maxSavedGifCount = 400
-            defaultValue.maxFavedStickerCount = 10
-            defaultValue.maxFoldersCount = 30
-            defaultValue.maxFolderChatsCount = 200
-            defaultValue.maxCaptionLength = 4096
-            defaultValue.maxUploadFileParts = 8000
-            defaultValue.maxAboutLength = 140
-            defaultValue.maxAnimatedEmojisInText = 100
-            defaultValue.maxReactionsPerMessage = 3
-            defaultValue.maxSharedFolderInviteLinks = 100
-            defaultValue.maxSharedFolderJoin = 100
-            defaultValue.maxStoryCaptionLength = 2048
-            defaultValue.maxExpiringStoriesCount = 100
-            defaultValue.maxStoriesWeeklyCount = 100
-            defaultValue.maxStoriesMonthlyCount = 1000
-            defaultValue.maxStoriesSuggestedReactions = 5
-            defaultValue.maxStoriesLinksCount = 10
-            defaultValue.maxChannelRecommendationsCount = 20
-            defaultValue.maxBotsCreated = 40
         }
         
         func getValue(_ key: String, orElse defaultValue: Int32) -> Int32 {
@@ -195,8 +172,8 @@ extension UserLimitsConfiguration {
         self.maxAboutLength = getValue("about_length_limit", orElse: defaultValue.maxAboutLength)
         self.maxAnimatedEmojisInText = getGeneralValue("message_animated_emoji_max", orElse: defaultValue.maxAnimatedEmojisInText)
         self.maxReactionsPerMessage = getValue("reactions_user_max", orElse: 1)
-        self.maxSharedFolderInviteLinks = getValue("chatlist_invites_limit", orElse: isPremium ? 100 : 3)
-        self.maxSharedFolderJoin = getValue("chatlists_joined_limit", orElse: isPremium ? 100 : 2)
+        self.maxSharedFolderInviteLinks = getValue("chatlist_invites_limit", orElse: premium ? 100 : 3)
+        self.maxSharedFolderJoin = getValue("chatlists_joined_limit", orElse: premium ? 100 : 2)
         self.maxStoryCaptionLength = getValue("story_caption_length_limit", orElse: defaultValue.maxStoryCaptionLength)
         self.maxExpiringStoriesCount = getValue("story_expiring_limit", orElse: defaultValue.maxExpiringStoriesCount)
         self.maxStoriesWeeklyCount = getValue("stories_sent_weekly_limit", orElse: defaultValue.maxStoriesWeeklyCount)

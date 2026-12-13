@@ -1,3 +1,4 @@
+import RGSimpleSettings
 import Foundation
 import UIKit
 import AsyncDisplayKit
@@ -12,6 +13,9 @@ import ReactionImageComponent
 import AnimationCache
 import MultiAnimationRenderer
 import TelegramStringFormatting
+import StaticGlassBackground
+import RGAppearanceSettings // RAY: appearance snapshot
+import RGHooks // RAY: status-line icons (RGStatusIcon)
 
 private func maybeAddRotationAnimation(_ layer: CALayer, duration: Double) {
     if let _ = layer.animation(forKey: "clockFrameAnimation") {
@@ -325,12 +329,15 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
     
     private var backgroundNode: ASImageNode?
     private var blurredBackgroundNode: NavigationBackgroundNode?
+    // Bubble mode off: the time's plate drawn from glass images (`staticGlassPlate` in the layout).
+    private var staticGlassView: StaticGlassBackgroundView?
     private var checkSentNode: ASImageNode?
     private var checkReadNode: ASImageNode?
     private var clockFrameNode: ASImageNode?
     private var clockMinNode: ASImageNode?
     private let dateNode: TextNode
     private var impressionIcon: ASImageNode?
+    private var rgStatusIconNode: ASImageNode? // RAY: a feature's flat icon before the time (RGStatusIcon)
     private var reactionNodes: [MessageReaction.Reaction: StatusReactionNode] = [:]
     private let reactionButtonsContainer = ReactionButtonsAsyncLayoutContainer()
     private var reactionButtonNode: HighlightTrackingButtonNode?
@@ -404,6 +411,8 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
         let reactionButtonsContainer = self.reactionButtonsContainer
         
         return { [weak self] arguments in
+            // RAY: status line options of the appearance snapshot (edited, time, views, comments, reactions)
+            let arguments = rgApplyAppearance(arguments)
             let dateColor: UIColor
             var backgroundImage: UIImage?
             var blurredBackgroundColor: (UIColor, Bool)?
@@ -495,8 +504,10 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                 dateColor = arguments.presentationData.theme.theme.chat.message.outgoing.secondaryTextColor
                 outgoingStatus = status
                 leftInset = 5.0
-                loadedCheckFullImage = PresentationResourcesChat.chatOutgoingFullCheck(arguments.presentationData.theme.theme, size: checkSize)
-                loadedCheckPartialImage = PresentationResourcesChat.chatOutgoingPartialCheck(arguments.presentationData.theme.theme, size: checkSize)
+                // RAY: custom checkmark colors, read and unread apart (appearance.checkmarks.*)
+                let rgChecks = rgCustomCheckImages(status: status, size: checkSize)
+                loadedCheckFullImage = rgChecks?.full ?? PresentationResourcesChat.chatOutgoingFullCheck(arguments.presentationData.theme.theme, size: checkSize)
+                loadedCheckPartialImage = rgChecks?.partial ?? PresentationResourcesChat.chatOutgoingPartialCheck(arguments.presentationData.theme.theme, size: checkSize)
                 clockFrameImage = graphics.clockBubbleOutgoingFrameImage
                 clockMinImage = graphics.clockBubbleOutgoingMinImage
                 if arguments.impressionCount != nil {
@@ -614,21 +625,14 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                 updatedDateText = compactNumericCountString(impressionCount, decimalSeparator: arguments.presentationData.dateTimeFormat.decimalSeparator) + " " + updatedDateText
             }
             
-            let dateFont = Font.regular(floor(arguments.presentationData.fontSize.baseDisplaySize * 11.0 / 17.0))
-            let attributedString = NSMutableAttributedString(string: updatedDateText, font: dateFont, textColor: dateColor)
-            if let range = updatedDateText.range(of: "🗑") {
-                let iconHeight = floor(arguments.presentationData.fontSize.baseDisplaySize * 14.0 / 17.0)
-                let iconWidth = floor(iconHeight * 0.85)
-                let targetSize = CGSize(width: iconWidth, height: iconHeight)
-                if let rawTrashImage = UIImage(bundleImageName: "Chat/Context Menu/Delete"),
-                   let scaledTrash = generateScaledImage(image: rawTrashImage, size: targetSize, opaque: false) {
-                    let nsRange = NSRange(range, in: updatedDateText)
-                    attributedString.addAttribute(.attachment, value: scaledTrash, range: nsRange)
-                    attributedString.addAttribute(.foregroundColor, value: dateColor, range: nsRange)
-                    attributedString.addAttribute(.baselineOffset, value: -1.0, range: nsRange)
-                }
+            // RAY: icons a feature put in the text as markers (the deleted mark) are drawn before it
+            let (rgDateText, rgStatusIcons) = RGStatusIcon.split(updatedDateText)
+            if !rgStatusIcons.isEmpty {
+                updatedDateText = rgDateText
             }
-            let (date, dateApply) = dateLayout(TextNodeLayoutArguments(attributedString: attributedString, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .middle, constrainedSize: arguments.constrainedSize, alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+            let rgStatusIconImage = rgStatusIcons.first.flatMap { rgStatusIconTemplateImage($0, color: dateColor, height: floor(arguments.presentationData.fontSize.baseDisplaySize * 12.0 / 17.0)) }
+            let dateFont = Font.regular(floor(arguments.presentationData.fontSize.baseDisplaySize * 11.0 / 17.0))
+            let (date, dateApply) = dateLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: updatedDateText, font: dateFont, textColor: dateColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .middle, constrainedSize: arguments.constrainedSize, alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
             
             let checkOffset = floor(arguments.presentationData.fontSize.baseDisplaySize * 6.0 / 17.0)
             
@@ -654,6 +658,9 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             } else {
                 currentImpressionIcon = nil
             }
+            // RAY: the feature icon sits between the views icon and the text (see rgStatusIconImage)
+            let rgStatusIconWidth: CGFloat = rgStatusIconImage.flatMap { image in image.size.width + (updatedDateText.isEmpty ? 0.0 : 2.0) } ?? 0.0
+            impressionWidth += rgStatusIconWidth
             
             var repliesIconSize = CGSize()
             if let repliesImage = repliesImage {
@@ -1139,7 +1146,18 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                             }
                         }
                         
-                        if backgroundImage != nil {
+                        // Bubble mode off: the time's plate is glass drawn from images: over media the dark media glass (the
+                        // time and checks over a picture are white), under stickers and round videos the page's glass.
+                        var staticGlassPlate: (tint: StaticGlassTint, isDark: Bool)?
+                        if !arguments.presentationData.chatBubbleCorners.bubbleMode {
+                            if backgroundImage != nil {
+                                staticGlassPlate = (.media, true)
+                            } else if blurredBackgroundColor != nil {
+                                staticGlassPlate = (.panel, arguments.presentationData.theme.theme.overallDarkAppearance)
+                            }
+                        }
+                        
+                        if backgroundImage != nil && staticGlassPlate == nil {
                             if let currentBackgroundNode = currentBackgroundNode {
                                 if currentBackgroundNode.supernode == nil {
                                     strongSelf.backgroundNode = currentBackgroundNode
@@ -1159,7 +1177,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                             }
                         }
 
-                        if let blurredBackgroundColor = blurredBackgroundColor {
+                        if let blurredBackgroundColor = blurredBackgroundColor, staticGlassPlate == nil {
                             if let blurredBackgroundNode = strongSelf.blurredBackgroundNode {
                                 blurredBackgroundNode.updateColor(color: blurredBackgroundColor.0, enableBlur: blurredBackgroundColor.1, transition: .immediate)
                                 animation.animator.updateFrame(layer: blurredBackgroundNode.layer, frame: CGRect(origin: CGPoint(), size: layoutSize), completion: nil)
@@ -1174,6 +1192,28 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                         } else if let blurredBackgroundNode = strongSelf.blurredBackgroundNode {
                             strongSelf.blurredBackgroundNode = nil
                             blurredBackgroundNode.removeFromSupernode()
+                        }
+                        
+                        if let staticGlassPlate {
+                            let glassView: StaticGlassBackgroundView
+                            var glassAnimation = animation
+                            if let current = strongSelf.staticGlassView {
+                                glassView = current
+                            } else {
+                                glassAnimation = .None
+                                glassView = StaticGlassBackgroundView()
+                                glassView.isUserInteractionEnabled = false
+                                strongSelf.staticGlassView = glassView
+                                strongSelf.view.insertSubview(glassView, at: 0)
+                            }
+                            let plateFrame = CGRect(origin: CGPoint(), size: layoutSize)
+                            glassAnimation.animator.updateFrame(layer: glassView.layer, frame: plateFrame, completion: nil)
+                            glassView.update(size: layoutSize, cornerRadius: layoutSize.height * 0.5, isDark: staticGlassPlate.isDark, tint: staticGlassPlate.tint, updateFrame: { view, frame in
+                                glassAnimation.animator.updateFrame(layer: view.layer, frame: frame, completion: nil)
+                            })
+                        } else if let glassView = strongSelf.staticGlassView {
+                            strongSelf.staticGlassView = nil
+                            glassView.removeFromSuperview()
                         }
                         
                         let _ = dateApply()
@@ -1194,6 +1234,33 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                         } else if let impressionIcon = strongSelf.impressionIcon {
                             impressionIcon.removeFromSupernode()
                             strongSelf.impressionIcon = nil
+                        }
+                        // RAY: the feature icon right before the text (RGStatusIcon)
+                        if let rgStatusIconImage {
+                            let iconNode: ASImageNode
+                            if let current = strongSelf.rgStatusIconNode {
+                                iconNode = current
+                            } else {
+                                iconNode = ASImageNode()
+                                iconNode.isLayerBacked = true
+                                iconNode.displayWithoutProcessing = true
+                                iconNode.displaysAsynchronously = false
+                                strongSelf.rgStatusIconNode = iconNode
+                                strongSelf.addSubnode(iconNode)
+                            }
+                            if iconNode.image !== rgStatusIconImage {
+                                iconNode.image = rgStatusIconImage
+                            }
+                            let iconSize = rgStatusIconImage.size
+                            let iconFrame = CGRect(origin: CGPoint(x: leftOffset + leftInset + backgroundInsets.left + impressionWidth - rgStatusIconWidth, y: backgroundInsets.top + 1.0 + offset + verticalInset + floor((date.size.height - iconSize.height) / 2.0)), size: iconSize)
+                            if iconNode.frame.isEmpty {
+                                iconNode.frame = iconFrame
+                            } else {
+                                animation.animator.updateFrame(layer: iconNode.layer, frame: iconFrame, completion: nil)
+                            }
+                        } else if let iconNode = strongSelf.rgStatusIconNode {
+                            strongSelf.rgStatusIconNode = nil
+                            iconNode.removeFromSupernode()
                         }
                         
                         animation.animator.updateFrame(layer: strongSelf.dateNode.layer, frame: CGRect(origin: CGPoint(x: leftOffset + leftInset + backgroundInsets.left + impressionWidth, y: backgroundInsets.top + 1.0 + offset + verticalInset), size: date.size), completion: nil)
@@ -1249,7 +1316,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                                 strongSelf.checkSentNode = checkSentNode
                                 strongSelf.addSubnode(checkSentNode)
                                 animateSentNode = animation.isAnimated
-                            } else if themeUpdated {
+                            } else if themeUpdated || checkSentNode.image !== loadedCheckFullImage { // RAY: the color follows the read state
                                 checkSentNode.image = loadedCheckFullImage
                             }
                             
@@ -1273,7 +1340,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                                 checkReadNode.image = loadedCheckPartialImage
                                 strongSelf.checkReadNode = checkReadNode
                                 strongSelf.addSubnode(checkReadNode)
-                            } else if themeUpdated {
+                            } else if themeUpdated || checkReadNode.image !== loadedCheckPartialImage { // RAY: the color follows the read state
                                 checkReadNode.image = loadedCheckPartialImage
                             }
                         
@@ -1558,5 +1625,98 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
 }
 
 public func shouldDisplayInlineDateReactions(message: EngineMessage, isPremium: Bool, forceInline: Bool) -> Bool {
+    // RAY: hidden reactions (appearance.messages.hideReactions)
+    let snapshot = RGAppearanceSnapshot.current
+    if snapshot.hideReactionsInChats || snapshot.hideReactionsInChannels {
+        if let channel = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = channel.info {
+            return snapshot.hideReactionsInChannels
+        } else {
+            return snapshot.hideReactionsInChats
+        }
+    }
     return false
+}
+
+// RAY: the status line options of the appearance snapshot. Read once per layout of the line.
+private func rgApplyAppearance(_ arguments: ChatMessageDateAndStatusNode.Arguments) -> ChatMessageDateAndStatusNode.Arguments {
+    let snapshot = RGAppearanceSnapshot.current
+    let hidesReactions = arguments.layoutInput.displayInlineReactions
+    if !snapshot.hideEdited && !snapshot.hideTime && !snapshot.hideViewCounts && !snapshot.hideChannelComments && !hidesReactions {
+        return arguments
+    }
+    var arguments = arguments
+    if snapshot.hideEdited {
+        arguments.edited = false
+    }
+    if snapshot.hideTime {
+        // The time goes, a feature's icon stays (RGStatusIcon markers).
+        arguments.dateText = String(arguments.dateText.filter { RGStatusIcon(rawValue: $0) != nil })
+    }
+    if snapshot.hideViewCounts {
+        arguments.impressionCount = nil
+    }
+    if snapshot.hideChannelComments {
+        arguments.replyCount = 0
+    }
+    if hidesReactions {
+        arguments.reactions = []
+        arguments.reactionPeers = []
+    }
+    return arguments
+}
+
+// RAY: a feature's status-line icon (RGStatusIcon): the template tinted with the time's color and
+// scaled to the line, cached per (icon, color, height).
+private var rgStatusIconImages: [String: UIImage] = [:]
+private let rgStatusIconImagesLock = NSLock()
+
+private func rgStatusIconTemplateImage(_ icon: RGStatusIcon, color: UIColor, height: CGFloat) -> UIImage? {
+    let key = "\(icon.rawValue)|\(color.argb)|\(height)"
+    rgStatusIconImagesLock.lock()
+    if let image = rgStatusIconImages[key] {
+        rgStatusIconImagesLock.unlock()
+        return image
+    }
+    rgStatusIconImagesLock.unlock()
+    guard let source = UIImage(bundleImageName: icon.imageName), source.size.height > 0.0 else {
+        return nil
+    }
+    let size = CGSize(width: ceil(source.size.width * height / source.size.height), height: height)
+    // CG coordinates (not `rotatedContext`): the mask is drawn upright.
+    guard let image = generateImage(size, contextGenerator: { size, context in
+        context.clear(CGRect(origin: CGPoint(), size: size))
+        if let cgImage = source.cgImage {
+            context.clip(to: CGRect(origin: CGPoint(), size: size), mask: cgImage)
+            context.setFillColor(color.cgColor)
+            context.fill(CGRect(origin: CGPoint(), size: size))
+        }
+    }) else {
+        return nil
+    }
+    rgStatusIconImagesLock.lock()
+    rgStatusIconImages[key] = image
+    rgStatusIconImagesLock.unlock()
+    return image
+}
+
+// RAY: checkmarks of the user's colors: both checks in the read color once read, the single check
+// in the unread color before that. nil = the theme's checkmarks.
+private func rgCustomCheckImages(status: ChatMessageDateAndStatusOutgoingType, size: CGFloat) -> (full: UIImage?, partial: UIImage?)? {
+    let snapshot = RGAppearanceSnapshot.current
+    if snapshot.readCheckRGB == nil && snapshot.unreadCheckRGB == nil {
+        return nil
+    }
+    guard case let .Sent(read) = status else {
+        return nil
+    }
+    let rgb: UInt32?
+    if read {
+        rgb = snapshot.readCheckRGB
+    } else {
+        rgb = snapshot.unreadCheckRGB
+    }
+    guard let rgb else {
+        return nil
+    }
+    return (PresentationResourcesChat.rgChatOutgoingCheck(partial: false, rgb: rgb, size: size), PresentationResourcesChat.rgChatOutgoingCheck(partial: true, rgb: rgb, size: size))
 }

@@ -9,6 +9,7 @@ import ContextUI
 import TooltipUI
 import UndoUI
 import TextFormat
+import ChatInterfaceState
 
 public enum ChatLoadingMessageSubject {
     case generic
@@ -20,6 +21,9 @@ public enum ChatFinishMediaRecordingAction {
     case preview
     case pause
     case send(viewOnce: Bool)
+    /// A voice recording turns into dictation: the chat lets go of the recorder without stopping it. The input panel
+    /// holds on to it, feeds what it hears to the speech recognizer, and stops it when the dictation ends.
+    case dictate
 }
 
 public final class ChatPanelInterfaceInteractionStatuses {
@@ -63,6 +67,11 @@ public enum ChatTranslationDisplayType {
 }
 
 public final class ChatPanelInterfaceInteraction {
+    /// Puts `mediaDraft` (or none) in place of the voice draft and `textState` in the field, in one update laid out on
+    /// `transition`: dictation trades a voice draft for its text and back, moving its own pieces on the same transition.
+    /// Set by the chat.
+    public var replaceVoiceDraft: ((_ mediaDraft: ChatInterfaceMediaDraftState?, _ textState: ChatTextInputState, _ transition: ContainedViewLayoutTransition) -> Void)?
+
     public enum OpenSuggestPostMode {
         case `default`
         case editMessage
@@ -71,6 +80,8 @@ public final class ChatPanelInterfaceInteraction {
     }
     
     public let setupReplyMessage: (EngineMessage.Id?, EngineMessageReplyInnerSubject?, @escaping (ContainedViewLayoutTransition, @escaping () -> Void) -> Void) -> Void
+    public let sgSelectLastWordIfIdle: () -> Void
+    public let sgSetNewLine: () -> Void
     public let setupEditMessage: (EngineMessage.Id?, @escaping (ContainedViewLayoutTransition) -> Void) -> Void
     public let beginMessageSelection: ([EngineMessage.Id], @escaping (ContainedViewLayoutTransition) -> Void) -> Void
     public let cancelMessageSelection: (ContainedViewLayoutTransition) -> Void
@@ -79,9 +90,9 @@ public final class ChatPanelInterfaceInteraction {
     public let reportMessages: ([EngineRawMessage], ContextControllerProtocol?) -> Void
     public let blockMessageAuthor: (EngineRawMessage, ContextControllerProtocol?) -> Void
     public let deleteMessages: ([EngineRawMessage], ContextControllerProtocol?, @escaping (ContextMenuActionResult) -> Void) -> Void
-    public let forwardSelectedMessages: () -> Void
+    public let forwardSelectedMessages: (String?) -> Void
     public let forwardCurrentForwardMessages: () -> Void
-    public let forwardMessages: ([EngineRawMessage]) -> Void
+    public let forwardMessages: ([EngineRawMessage], String?) -> Void
     public let updateForwardOptionsState: ((ChatInterfaceForwardOptionsState) -> ChatInterfaceForwardOptionsState) -> Void
     public let presentForwardOptions: (UIView) -> Void
     public let presentReplyOptions: (UIView) -> Void
@@ -154,6 +165,8 @@ public final class ChatPanelInterfaceInteraction {
     public let openScheduledMessages: () -> Void
     public let displaySearchResultsTooltip: (ASDisplayNode, CGRect) -> Void
     public let unarchivePeer: () -> Void
+    /// "Not Spam" on the bar of a chat the server marked as spam.
+    public let reportPeerNotSpam: () -> Void
     public let scrollToTop: () -> Void
     public let viewReplies: (EngineMessage.Id?, ChatReplyThreadMessage) -> Void
     public let activatePinnedListPreview: (ASDisplayNode, ContextGesture) -> Void
@@ -213,9 +226,9 @@ public final class ChatPanelInterfaceInteraction {
         reportMessages: @escaping ([EngineRawMessage], ContextControllerProtocol?) -> Void,
         blockMessageAuthor: @escaping (EngineRawMessage, ContextControllerProtocol?) -> Void,
         deleteMessages: @escaping ([EngineRawMessage], ContextControllerProtocol?, @escaping (ContextMenuActionResult) -> Void) -> Void,
-        forwardSelectedMessages: @escaping () -> Void,
+        forwardSelectedMessages: @escaping (String?) -> Void,
         forwardCurrentForwardMessages: @escaping () -> Void,
-        forwardMessages: @escaping ([EngineRawMessage]) -> Void,
+        forwardMessages: @escaping ([EngineRawMessage], String?) -> Void,
         updateForwardOptionsState: @escaping ((ChatInterfaceForwardOptionsState) -> ChatInterfaceForwardOptionsState) -> Void,
         presentForwardOptions: @escaping (UIView) -> Void,
         presentReplyOptions: @escaping (UIView) -> Void,
@@ -288,6 +301,7 @@ public final class ChatPanelInterfaceInteraction {
         openScheduledMessages: @escaping () -> Void,
         displaySearchResultsTooltip: @escaping (ASDisplayNode, CGRect) -> Void,
         unarchivePeer: @escaping () -> Void,
+        reportPeerNotSpam: @escaping () -> Void = {},
         scrollToTop: @escaping () -> Void,
         viewReplies: @escaping (EngineMessage.Id?, ChatReplyThreadMessage) -> Void,
         activatePinnedListPreview: @escaping (ASDisplayNode, ContextGesture) -> Void,
@@ -421,6 +435,7 @@ public final class ChatPanelInterfaceInteraction {
         self.openScheduledMessages = openScheduledMessages
         self.displaySearchResultsTooltip = displaySearchResultsTooltip
         self.unarchivePeer = unarchivePeer
+        self.reportPeerNotSpam = reportPeerNotSpam
         self.scrollToTop = scrollToTop
         self.viewReplies = viewReplies
         self.activatePinnedListPreview = activatePinnedListPreview
@@ -470,6 +485,43 @@ public final class ChatPanelInterfaceInteraction {
 
         self.chatController = chatController
         self.statuses = statuses
+        
+        // MARK: Swiftgram
+        self.sgSelectLastWordIfIdle = {
+            updateTextInputStateAndMode { current, inputMode in
+                return (sgChatTextInputStateSelectingLastWordIfIdle(current), inputMode)
+            }
+        }
+        self.sgSetNewLine = {
+            updateTextInputStateAndMode { current, inputMode in
+                let inputText = (current.inputText.mutableCopy() as? NSMutableAttributedString) ?? NSMutableAttributedString()
+                
+                // Check if there's selected text
+                let hasSelection = current.selectionRange.count > 0
+                
+                if hasSelection {
+                    // Move selected text to new line
+                    let selectedText = inputText.attributedSubstring(from: NSRange(current.selectionRange))
+                    let newLineAttr = NSAttributedString(string: "\n")
+                    
+                    // Insert newline and selected text
+                    inputText.replaceCharacters(in: NSRange(current.selectionRange), with: newLineAttr)
+                    inputText.insert(selectedText, at: current.selectionRange.lowerBound + 1)
+                    
+                    // Update selection range to end of moved text
+                    let newPosition = current.selectionRange.lowerBound + 1 + selectedText.length
+                    return (ChatTextInputState(inputText: inputText, selectionRange: newPosition ..< newPosition), inputMode)
+                } else {
+                    // Simple newline insertion at current position
+                    let attributedString = NSAttributedString(string: "\n")
+                    inputText.replaceCharacters(in: NSRange(current.selectionRange), with: attributedString)
+                    
+                    // Update cursor position
+                    let newPosition = current.selectionRange.lowerBound + attributedString.length
+                    return (ChatTextInputState(inputText: inputText, selectionRange: newPosition ..< newPosition), inputMode)
+                }
+            }
+        }
     }
     
     public convenience init(
@@ -487,9 +539,9 @@ public final class ChatPanelInterfaceInteraction {
         }, blockMessageAuthor: { _, _ in
         }, deleteMessages: { _, _, f in
             f(.default)
-        }, forwardSelectedMessages: {
+        }, forwardSelectedMessages: { _ in
         }, forwardCurrentForwardMessages: {
-        }, forwardMessages: { _ in
+        }, forwardMessages: { _, _ in
         }, updateForwardOptionsState: { _ in
         }, presentForwardOptions: { _ in
         }, presentReplyOptions: { _ in

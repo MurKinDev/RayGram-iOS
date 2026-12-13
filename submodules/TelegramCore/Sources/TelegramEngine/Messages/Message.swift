@@ -13,6 +13,7 @@ public final class EngineMessage: Equatable {
     public typealias GlobalTags = GlobalMessageTags
     public typealias LocalTags = LocalMessageTags
     public typealias ForwardInfo = MessageForwardInfo
+    public typealias AssociatedThreadInfo = Message.AssociatedThreadInfo
     public typealias CustomTag = MemoryBuffer
     
     public enum InputTag: Hashable {
@@ -77,9 +78,6 @@ public final class EngineMessage: Equatable {
     }
     public var attributes: [Attribute] {
         return self.impl.attributes
-    }
-    public var isDeleted: Bool {
-        return self.impl.isDeleted
     }
     public var media: [Media] {
         return self.impl.media

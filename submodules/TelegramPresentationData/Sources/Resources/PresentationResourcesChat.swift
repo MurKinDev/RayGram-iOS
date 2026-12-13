@@ -60,6 +60,9 @@ private func generateInputPanelButtonStrokeImage(color: UIColor, offset: CGFloat
     })?.stretchableImage(withLeftCapWidth: Int(radius), topCapHeight: Int(radius))
 }
 
+// RAY: images of custom-colored checkmarks (see rgChatOutgoingCheck)
+private let rgCheckImageCache = NSCache<NSNumber, UIImage>()
+
 public struct PresentationResourcesChat {
     public static func chatTitleLockIcon(_ theme: PresentationTheme) -> UIImage? {
         return theme.image(PresentationResourceKey.chatTitleLockIcon.rawValue, { theme in
@@ -1037,6 +1040,20 @@ public struct PresentationResourcesChat {
         })
     }
     
+    // RAY: outgoing checkmarks of a custom color (appearance.checkmarks.*), generated once per
+    // (color, size, partial) — not per layout.
+    public static func rgChatOutgoingCheck(partial: Bool, rgb: UInt32, size: CGFloat) -> UIImage? {
+        let key = NSNumber(value: (Int64(rgb & 0xffffff) << 24) | (Int64(max(0.0, min(size, 1000.0)) * 8.0) << 1) | (partial ? 1 : 0))
+        if let image = rgCheckImageCache.object(forKey: key) {
+            return image
+        }
+        guard let image = generateCheckImage(partial: partial, color: UIColor(rgb: rgb), width: size) else {
+            return nil
+        }
+        rgCheckImageCache.setObject(image, forKey: key)
+        return image
+    }
+
     public static func chatMediaFullCheck(_ theme: PresentationTheme, size: CGFloat) -> UIImage? {
         return theme.image(PresentationResourceParameterKey.chatMediaFullCheck(size), { _ in
             return generateCheckImage(partial: false, color: .white, width: size)
@@ -1078,6 +1095,31 @@ public struct PresentationResourcesChat {
     public static func chatPsaInfo(_ theme: PresentationTheme, color: UInt32) -> UIImage? {
         return theme.image(PresentationResourceParameterKey.chatPsaInfo(color: color), { theme in
             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Message/Question"), color: UIColor(rgb: color))
+        })
+    }
+    
+    /// The chat list's verified check in a forward header's name colour (`color` is ARGB), its tick cut out of the
+    /// badge as a tinted check is drawn in a profile's header: the name may be white (a sticker's header).
+    public static func chatForwardInfoVerifiedIcon(_ theme: PresentationTheme, color: UInt32) -> UIImage? {
+        return theme.image(PresentationResourceParameterKey.chatForwardInfoVerifiedIcon(color: color), { theme in
+            guard let backgroundImage = UIImage(bundleImageName: "Chat List/PeerVerifiedIconBackground"), let foregroundImage = UIImage(bundleImageName: "Chat List/PeerVerifiedIconForeground") else {
+                return nil
+            }
+            return generateImage(backgroundImage.size, contextGenerator: { size, context in
+                if let backgroundCgImage = backgroundImage.cgImage, let foregroundCgImage = foregroundImage.cgImage {
+                    context.clear(CGRect(origin: CGPoint(), size: size))
+                    context.saveGState()
+                    context.clip(to: CGRect(origin: .zero, size: size), mask: backgroundCgImage)
+                    context.setFillColor(UIColor(argb: color).cgColor)
+                    context.fill(CGRect(origin: CGPoint(), size: size))
+                    context.restoreGState()
+                    
+                    context.setBlendMode(.copy)
+                    context.clip(to: CGRect(origin: .zero, size: size), mask: foregroundCgImage)
+                    context.setFillColor(UIColor.clear.cgColor)
+                    context.fill(CGRect(origin: CGPoint(), size: size))
+                }
+            }, opaque: false)
         })
     }
     
@@ -1151,6 +1193,12 @@ public struct PresentationResourcesChat {
     public static func chatFreeCloseButtonIcon(_ theme: PresentationTheme, wallpaper: TelegramWallpaper) -> UIImage? {
         return theme.image(PresentationResourceKey.chatFreeCloseButtonIcon.rawValue, { _ in
             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Message/SideCloseIcon"), color: bubbleVariableColor(variableColor: theme.chat.message.shareButtonForegroundColor, wallpaper: wallpaper))
+        })
+    }
+    // MARK: Swiftgram
+    public static func chatTranslateShareButtonIcon(_ theme: PresentationTheme, wallpaper: TelegramWallpaper, undoTranslate: Bool = false) -> UIImage? {
+        return theme.image(undoTranslate ? PresentationResourceKey.chatUndoTranslateButtonIcon.rawValue : PresentationResourceKey.chatTranslateButtonIcon.rawValue, { _ in
+            return generateTintedImage(image: UIImage(bundleImageName: undoTranslate ? "Media Editor/Undo" : "Chat/Context Menu/Translate"), color: bubbleVariableColor(variableColor: theme.chat.message.shareButtonForegroundColor, wallpaper: wallpaper), customSize: CGSize(width: 18.0, height: 18.0))
         })
     }
     

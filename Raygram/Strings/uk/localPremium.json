@@ -1,0 +1,21 @@
+{
+  "localPremium.dataCenter": "Дата-центр",
+  "localPremium.dataCenterInfo": "Дата-центр, що обслуговує акаунт, і його місто в профілях",
+  "localPremium.highQualityStories": "Висока якість сторіс",
+  "localPremium.highQualityStoriesInfo": "Сторіс відкриваються в максимальній доступній якості, як із Telegram Premium",
+  "localPremium.master": "Telegram Premium",
+  "localPremium.masterInfo": "Преміум-функції працюють на цьому пристрої без підписки: зірка, emoji-статус, подвоєні ліміти, преміум-стікери й емодзі, розділи приватності, кольори імені та профілю, збереження сторіс і висока якість",
+  "localPremium.profile.rayMode": "Режим привида в цьому чаті",
+  "localPremium.profile.registrationDate": "Дата реєстрації",
+  "localPremium.rayMode.changed": "Режим привида: {status}",
+  "localPremium.rayMode.header": "Режим привида для цього чату",
+  "localPremium.rayMode.statusDefault": "За замовчуванням",
+  "localPremium.rayMode.statusDisabled": "Завжди вимкнено",
+  "localPremium.rayMode.statusEnabled": "Завжди увімкнено",
+  "localPremium.registrationDate": "Дата реєстрації",
+  "localPremium.registrationDateInfo": "Приблизні місяць і рік створення акаунта з його віком у профілях",
+  "localPremium.similarChannels": "Приховати схожі канали",
+  "localPremium.similarChannelsInfo": "Без блоку «Схожі канали» у профілі каналу та без плашки рекомендацій у його чаті",
+  "localPremium.subtitle": "Telegram Premium на цьому пристрої: emoji-статус, ліміти, стікери, приватність і кольори профілю",
+  "localPremium.title": "Локальний Premium"
+}

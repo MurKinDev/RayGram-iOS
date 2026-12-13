@@ -20,6 +20,8 @@ swift_library(
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
         "//submodules/ImageBlur:ImageBlur",
         "//submodules/AccountContext:AccountContext",
+        # RAY: Swiftgram-parity settings (W5-SG)
+        "//Raygram/Features/Shared:RGFeaturesShared",
         "//submodules/AppLockState:AppLockState",
         "//submodules/PasscodeCore",
     ],

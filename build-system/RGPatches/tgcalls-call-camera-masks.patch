@@ -1,0 +1,41 @@
+diff --git a/tgcalls/platform/darwin/VideoCameraCapturer.mm b/tgcalls/platform/darwin/VideoCameraCapturer.mm
+index 36f548fd..33a8e14f 100644
+--- a/tgcalls/platform/darwin/VideoCameraCapturer.mm
++++ b/tgcalls/platform/darwin/VideoCameraCapturer.mm
+@@ -27,6 +27,12 @@
+ #include "VideoCaptureView.h"
+ #include "CameraFrameRotation.h"
+ 
++// RAY: RayGram call masks — the one hook into the capturer (RGCallFrameBridge, W3-2)
++#if __has_include(<RGCallFrameBridge/RGCallFrameBridge.h>)
++#import <RGCallFrameBridge/RGCallFrameBridge.h>
++#define RG_CALL_FRAME_BRIDGE 1
++#endif
++
+ namespace {
+ 
+ static const int64_t kNanosecondsPerSecond = 1000000000;
+@@ -599,9 +605,23 @@ - (void)captureOutput:(AVCaptureOutput *)captureOutput
+         }
+     }
+     
++#ifdef RG_CALL_FRAME_BRIDGE
++    // RAY: the processed frame (call masks) replaces the camera frame before the crop, so the sent
++    // video and the local preview get the same single pass
++    CVPixelBufferRef rgProcessedPixelBuffer = [RGCallFrameBridge hasProcessor] ? [RGCallFrameBridge copyProcessedPixelBuffer:pixelBuffer isFrontCamera:usingFrontCamera rotation:(int)_rotation] : NULL;
++    if (rgProcessedPixelBuffer != NULL) {
++        pixelBuffer = rgProcessedPixelBuffer;
++    }
++#endif
+     TGRTCCVPixelBuffer *rtcPixelBuffer = [[TGRTCCVPixelBuffer alloc] initWithPixelBuffer:pixelBuffer];
+     rtcPixelBuffer.shouldBeMirrored = usingFrontCamera;
+     rtcPixelBuffer.deviceRelativeVideoRotation = deviceRelativeVideoRotation;
++#ifdef RG_CALL_FRAME_BRIDGE
++    // RAY: rtcPixelBuffer retains the processed buffer for the rest of this frame
++    if (rgProcessedPixelBuffer != NULL) {
++        CVPixelBufferRelease(rgProcessedPixelBuffer);
++    }
++#endif
+     
+     TGRTCCVPixelBuffer *uncroppedRtcPixelBuffer = rtcPixelBuffer;
+ 

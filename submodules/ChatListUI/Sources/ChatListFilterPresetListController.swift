@@ -340,7 +340,7 @@ public func chatListFilterPresetListController(context: AccountContext, mode: Ch
     var pushControllerImpl: ((ViewController) -> Void)?
     var presentControllerImpl: ((ViewController) -> Void)?
     
-    let filtersWithCountsSignal = context.engine.peers.updatedChatListFilters()
+    let filtersWithCountsSignal = rgChatListFolders(context.engine.peers.updatedChatListFilters(), context: context) // RAY: features may hide folders, e.g. a locked secret folder (RGChatListHooks.folders)
     |> distinctUntilChanged
     |> mapToSignal { filters -> Signal<[(ChatListFilter, Int)], NoError> in
         return .single(filters.map { filter -> (ChatListFilter, Int) in
@@ -623,7 +623,7 @@ public func chatListFilterPresetListController(context: AccountContext, mode: Ch
         }
         let rightNavigationButton: ItemListNavigationButton?
         if state.isEditing {
-            rightNavigationButton = ItemListNavigationButton(content: .icon(.done), style: .bold, enabled: true, action: { [updatedFilterOrder] in
+            rightNavigationButton = ItemListNavigationButton(content: .icon(.done), style: .bold, enabled: true, staysInRow: true, action: { [updatedFilterOrder] in
                 let _ = (updatedFilterOrder.get()
                 |> take(1)
                 |> deliverOnMainQueue).startStandalone(next: { [weak updatedFilterOrder] updatedFilterOrderValue in

@@ -1,0 +1,21 @@
+{
+  "localPremium.dataCenter": "Дата-центр",
+  "localPremium.dataCenterInfo": "Дата-центр, обслуживающий аккаунт, и его город в профилях",
+  "localPremium.highQualityStories": "Высокое качество сторис",
+  "localPremium.highQualityStoriesInfo": "Сторис открываются в максимальном доступном качестве, как с Telegram Premium",
+  "localPremium.master": "Telegram Premium",
+  "localPremium.masterInfo": "Премиум-функции работают на этом устройстве без подписки: звезда, эмодзи-статус, удвоенные лимиты, премиум-стикеры и эмодзи, разделы приватности, цвета имени и профиля, сохранение сторис и высокое качество",
+  "localPremium.profile.rayMode": "Режим призрака в этом чате",
+  "localPremium.profile.registrationDate": "Дата регистрации",
+  "localPremium.rayMode.changed": "Режим призрака: {status}",
+  "localPremium.rayMode.header": "Режим призрака для этого чата",
+  "localPremium.rayMode.statusDefault": "По умолчанию",
+  "localPremium.rayMode.statusDisabled": "Всегда выключен",
+  "localPremium.rayMode.statusEnabled": "Всегда включён",
+  "localPremium.registrationDate": "Дата регистрации",
+  "localPremium.registrationDateInfo": "Предполагаемые месяц и год создания аккаунта с его возрастом в профилях",
+  "localPremium.similarChannels": "Скрыть похожие каналы",
+  "localPremium.similarChannelsInfo": "Без блока «Похожие каналы» в профиле канала и без плашки рекомендаций в его чате",
+  "localPremium.subtitle": "Telegram Premium на этом устройстве: эмодзи-статус, лимиты, стикеры, приватность и цвета профиля",
+  "localPremium.title": "Локальный Premium"
+}

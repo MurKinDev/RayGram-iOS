@@ -1,10 +1,10 @@
+import RGSimpleSettings // MARK: Swiftgram
 import Foundation
 import UIKit
 import Display
 import AccountContext
 import TelegramPresentationData
 import TelegramCore
-import Postbox
 import PeerInfoUI
 import TextFormat
 import PhoneNumberFormat
@@ -18,80 +18,15 @@ import AvatarNode
 import PeerNameColorItem
 import BoostLevelIconComponent
 import ContextUI
-import UndoUI
 import AppBundle
-
-private func presentIdContextMenu(controller: ViewController?, presentationData: PresentationData, idString: String, node: ASDisplayNode, gesture: ContextGesture?) {
-    guard let sourceNode = node as? ContextExtractedContentContainingNode else {
-        return
-    }
-    let copyAction = { [weak controller] in
-        UIPasteboard.general.string = idString
-        controller?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_TextCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
-    }
-    var items: [ContextMenuItem] = []
-    items.append(.action(ContextMenuActionItem(text: presentationData.strings.Conversation_ContextMenuCopy, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor) }, action: { c, _ in
-        c?.dismiss {
-            copyAction()
-        }
-    })))
-    let actions = ContextController.Items(content: .list(items))
-    let contextController = makeContextController(presentationData: presentationData, source: .extracted(PeerInfoContextExtractedContentSource(sourceNode: sourceNode)), items: .single(actions), gesture: gesture)
-    controller?.present(contextController, in: .window(.root))
-}
-
-private func makeGhostModeDisclosureItem(peerId: PeerId, presentationData: PresentationData, interaction: PeerInfoInteraction) -> PeerInfoScreenDisclosureItem {
-    let isRussian = presentationData.strings.baseLanguageCode == "ru"
-    let currentGhost = RayGramSettings.ghostOverride(for: peerId)
-    let statusString: String
-    switch currentGhost {
-    case .default:
-        statusString = isRussian ? "По умолчанию" : "Default"
-    case .enabled:
-        statusString = isRussian ? "Включен" : "Enabled"
-    case .disabled:
-        statusString = isRussian ? "Выключен" : "Disabled"
-    }
-    
-    return PeerInfoScreenDisclosureItem(
-        id: AnyHashable("raygram_ghost_override_\(peerId.id._internalGetInt64Value())"),
-        label: .text(statusString),
-        text: isRussian ? "Режим невидимки" : "Ghost Mode",
-        icon: generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Eye"), color: presentationData.theme.list.itemAccentColor),
-        action: {
-            guard let controller = interaction.getController() else {
-                return
-            }
-            let actionSheet = ActionSheetController(presentationData: presentationData)
-            let options: [(RayGramSettings.GhostModeOverride, String)] = [
-                (.default, isRussian ? "По умолчанию (настройки RayGram)" : "Default (RayGram Settings)"),
-                (.enabled, isRussian ? "Всегда включен (скрывать)" : "Always Enabled (Hide)"),
-                (.disabled, isRussian ? "Всегда выключен (читать/писать)" : "Always Disabled (Normal)")
-            ]
-            var actionItems: [ActionSheetItem] = [
-                ActionSheetTextItem(title: isRussian ? "Режим невидимки для чата" : "Ghost Mode for Chat")
-            ]
-            for (opt, title) in options {
-                let titleWithCheck = (opt == currentGhost ? "✓ " : "") + title
-                actionItems.append(ActionSheetButtonItem(title: titleWithCheck, color: .accent, font: opt == currentGhost ? .bold : .default, action: { [weak actionSheet] in
-                    actionSheet?.dismissAnimated()
-                    RayGramSettings.setGhostOverride(opt, for: peerId)
-                    interaction.requestLayout(true)
-                }))
-            }
-            actionItems.append(ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
-                actionSheet?.dismissAnimated()
-            }))
-            actionSheet.setItemGroups([
-                ActionSheetItemGroup(items: actionItems)
-            ])
-            controller.present(actionSheet, in: .window(.root))
-        }
-    )
-}
+import RGHooks // RAY: peer info points
+import RGFeaturesShared // RAY: Swiftgram-parity settings (W5-SG)
+import PeerInfoData
 
 private let enabledPublicBioEntities: EnabledEntityTypes = [.allUrl, .mention, .hashtag]
-private let enabledPrivateBioEntities: EnabledEntityTypes = [.internalUrl, .mention, .hashtag]
+private var enabledPrivateBioEntities: EnabledEntityTypes {
+    return RGExtrasPolicy.clickableBioLinks ? enabledPublicBioEntities : [.internalUrl, .mention, .hashtag]
+}
 
 private func peerVerificationDescriptionEntities(_ verification: PeerVerification) -> [MessageTextEntity] {
     var result = verification.descriptionEntities
@@ -114,11 +49,14 @@ private func peerVerificationDescriptionEntities(_ verification: PeerVerificatio
 enum InfoSection: Int, CaseIterable {
     case unofficial
     case community
+    // MARK: Swiftgram
+    case swiftgram
+    //
     case groupLocation
     case calls
-    case creatorBadge
     case personalChannel
     case peerInfo
+    case agentProviders
     case balances
     case permissions
     case peerInfoTrailing
@@ -129,7 +67,7 @@ enum InfoSection: Int, CaseIterable {
 }
 
 func infoItems(
-    data: PeerInfoScreenData?,
+    nearestChatParticipant: (String?, Int32?), data: PeerInfoScreenData?,
     context: AccountContext,
     presentationData: PresentationData,
     interaction: PeerInfoInteraction,
@@ -145,7 +83,7 @@ func infoItems(
     }
     
     var currentPeerInfoSection: InfoSection = .peerInfo
-        
+
     var items: [InfoSection: [PeerInfoScreenItem]] = [:]
     for section in InfoSection.allCases {
         items[section] = []
@@ -157,8 +95,8 @@ func infoItems(
     let noteContextAction: (ASDisplayNode, ContextGesture?, CGPoint?) -> Void = { node, gesture, _ in
         interaction.openNoteContextMenu(node, gesture)
     }
-    let bioLinkAction: (TextLinkItemActionType, TextLinkItem, ASDisplayNode, CGRect?, Promise<Bool>?) -> Void = { action, item, _, _, _ in
-        interaction.performBioLinkAction(action, item)
+    let bioLinkAction: (TextLinkItemActionType, TextLinkItem, ASDisplayNode, CGRect?, Promise<Bool>?) -> Void = { action, item, node, rect, _ in
+        interaction.performBioLinkAction(action, item, node, rect)
     }
     let workingHoursContextAction: (ASDisplayNode, ContextGesture?, CGPoint?) -> Void = { node, gesture, _ in
         interaction.openWorkingHoursContextMenu(node, gesture)
@@ -170,19 +108,16 @@ func infoItems(
         interaction.openBirthdayContextMenu(node, gesture)
     }
     
+    let ItemAppFooter = AnyHashable(3005)
     if case let .user(user) = data.peer {
         let ItemCallList = 1000
-        let ItemCreatorBadge = 1999
         let ItemPersonalChannelHeader = 2000
         let ItemPersonalChannel = 2001
         let ItemPhoneNumber = 3000
-        let ItemUserId = 3050
-        let ItemAccountAge = 3051
         let ItemUsername = 3001
         let ItemBirthdate = 3002
         let ItemAbout = 3003
         let ItemNote = 3004
-        let ItemAppFooter = 3005
         let ItemAffiliate = 4000
         let ItemAffiliateInfo = 4001
         let ItemBusinessHours = 5000
@@ -199,24 +134,24 @@ func infoItems(
         let ItemBotPermissionsEmojiStatus = 8001
         let ItemBotPermissionsLocation = 8002
         let ItemBotPermissionsBiometry = 8003
+        let ItemBotPermissionsCamera = 8004
+        let ItemBotPermissionsMicrophone = 8005
         let ItemBotSettings = 9000
         let ItemBotReport = 9001
         let ItemBotAddToChat = 9002
         let ItemBotAddToChatInfo = 9003
+        let ItemBotInviteUsers = 9005
         let ItemVerification = 9004
+        let ItemAgentInfo = 9100
+        let ItemAgentAddProvider = 9101
+        let ItemAgentProvidersInfo = 9102
         let ItemCommunity = 10000
         
         if let cachedUserData = data.cachedData as? CachedUserData, cachedUserData.flags.contains(.unofficialSecurityRisk) {
             items[.unofficial]!.append(PeerInfoScreenInfoItem(id: 0, title: "", text: .plain(presentationData.strings.PeerInfo_UnofficialSecurityRisk(EnginePeer(user).compactDisplayTitle).string), style: .compact, linkAction: nil))
         }
-        
         if !callMessages.isEmpty {
             items[.calls]!.append(PeerInfoScreenCallListItem(id: ItemCallList, messages: callMessages))
-        }
-        
-        let isDeveloper = RayGramSettings.isDeveloper(enginePeer: EnginePeer.user(user))
-        if isDeveloper {
-            items[.creatorBadge]?.append(PeerInfoScreenCreatorBadgeItem(id: ItemCreatorBadge))
         }
         
         if let personalChannel = data.personalChannel {
@@ -255,7 +190,8 @@ func infoItems(
             ))
         }
         
-        if let phone = user.phone {
+        // RAY: features may hide or replace the shown number (RGPeerInfoHooks.displayedPhoneNumber)
+        if let phone = RGPeerInfoHooks.phone(user.phone, peerId: user.id, context: context), !(SGSimpleSettings.shared.hidePhoneInSettings && isMyProfile) { // MARK: Swiftgram
             let formattedPhone = formatPhoneNumber(context: context, number: phone)
             let label: String
             if formattedPhone.hasPrefix("+888 ") {
@@ -271,29 +207,7 @@ func infoItems(
                 interaction.requestLayout(animated)
             }))
         }
-        
-        if RayGramSettings.showUserId {
-            let idString = "\(user.id.id._internalGetInt64Value())"
-            items[currentPeerInfoSection]!.append(
-                PeerInfoScreenLabeledValueItem(
-                    id: ItemUserId,
-                    label: "ID",
-                    text: idString,
-                    textColor: .accent,
-                    action: { _, _ in
-                        UIPasteboard.general.string = idString
-                        interaction.getController()?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_TextCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
-                    },
-                    contextAction: { node, gesture, _ in
-                        presentIdContextMenu(controller: interaction.getController(), presentationData: presentationData, idString: idString, node: node, gesture: gesture)
-                    },
-                    requestLayout: { animated in
-                        interaction.requestLayout(animated)
-                    }
-                )
-            )
-        }
-        
+
         if let mainUsername = user.addressName {
             var additionalUsernames: String?
             let usernames = user.usernames.filter { $0.isActive && $0.username != mainUsername }
@@ -326,33 +240,6 @@ func infoItems(
                     }
                 )
             )
-        }
-        
-        if RayGramSettings.showAccountAge {
-            let userId = user.id.id._internalGetInt64Value()
-            let isRussian = presentationData.strings.baseLanguageCode == "ru"
-            if let ageResult = TelegramAccountAge.calculate(userId: userId, isRussian: isRussian) {
-                let copyText = ageResult.copyText
-                items[currentPeerInfoSection]!.append(
-                    PeerInfoScreenLabeledValueItem(
-                        id: ItemAccountAge,
-                        label: ageResult.label,
-                        text: ageResult.primaryText,
-                        textColor: .primary,
-                        action: { _, _ in
-                            UIPasteboard.general.string = copyText
-                            let toast = isRussian ? "Дата регистрации скопирована" : presentationData.strings.Conversation_TextCopied
-                            interaction.getController()?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: toast), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
-                        },
-                        contextAction: { node, gesture, _ in
-                            presentIdContextMenu(controller: interaction.getController(), presentationData: presentationData, idString: copyText, node: node, gesture: gesture)
-                        },
-                        requestLayout: { animated in
-                            interaction.requestLayout(animated)
-                        }
-                    )
-                )
-            }
         }
         
         if let cachedData = data.cachedData as? CachedUserData {
@@ -390,6 +277,13 @@ func infoItems(
                 hasWebApp = true
             }
             
+            // An agent bot asks for a key until one is connected, then lists the connected providers.
+            var agentKeys: [EngineAgentProviderKey]?
+            if data.agentSettingsContext != nil, let settings = data.agentState?.settings {
+                agentKeys = settings.keys
+            }
+            let hasAgentKeyButton = agentKeys?.isEmpty == true
+            
             if user.isFake {
                 items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemAbout, label: "", text: user.botInfo != nil ? presentationData.strings.UserInfo_FakeBotWarning : presentationData.strings.UserInfo_FakeUserWarning, textColor: .primary, textBehavior: .multiLine(maxLines: 100, enabledEntities: user.botInfo != nil ? enabledPrivateBioEntities : []), action: nil, requestLayout: { animated in
                     interaction.requestLayout(animated)
@@ -398,9 +292,13 @@ func infoItems(
                 items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemAbout, label: user.botInfo == nil ? presentationData.strings.Profile_About : presentationData.strings.Profile_BotInfo, text: user.botInfo != nil ? presentationData.strings.UserInfo_ScamBotWarning : presentationData.strings.UserInfo_ScamUserWarning, textColor: .primary, textBehavior: .multiLine(maxLines: 100, enabledEntities: user.botInfo != nil ? enabledPrivateBioEntities : []), action: nil, requestLayout: { animated in
                     interaction.requestLayout(animated)
                 }))
-            } else if hasAbout || hasNote || hasWebApp {
+            } else if hasAbout || hasNote || hasWebApp || hasAgentKeyButton {
                 var actionButton: PeerInfoScreenLabeledValueItem.Button?
-                if hasWebApp {
+                if hasAgentKeyButton {
+                    actionButton = PeerInfoScreenLabeledValueItem.Button(title: presentationData.strings.Agent_AddKey, action: {
+                        interaction.openAgentConnect()
+                    })
+                } else if hasWebApp {
                     actionButton = PeerInfoScreenLabeledValueItem.Button(title: presentationData.strings.PeerInfo_OpenAppButton, action: {
                         guard let parentController = interaction.getController() else {
                             return
@@ -433,7 +331,8 @@ func infoItems(
                     })
                 }
                 
-                if hasAbout || hasWebApp {
+                let rgHidesAbout = user.botInfo == nil && rgPeerInfoHidesItem(.description, data: data, context: context, interaction: interaction) // RAY: features may hide «О себе» (RGPeerInfoHooks.hidesItem)
+                if (hasAbout && !rgHidesAbout) || hasWebApp || hasAgentKeyButton {
                     var label: String = ""
                     if let about = cachedData.about, !about.isEmpty {
                         label = user.botInfo == nil ? presentationData.strings.Profile_About : presentationData.strings.Profile_BotInfo
@@ -455,7 +354,11 @@ func infoItems(
                     }))
                 }
                 
-                if let botInfo = user.botInfo, botInfo.flags.contains(.canEdit) {
+                if hasAgentKeyButton {
+                    items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemAgentInfo, text: presentationData.strings.Agent_AddKeyInfo))
+                    
+                    currentPeerInfoSection = .peerInfoTrailing
+                } else if let botInfo = user.botInfo, botInfo.flags.contains(.canEdit) {
                     items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemAppFooter, text: presentationData.strings.PeerInfo_AppFooterAdmin, linkAction: { action in
                         if case let .tap(url) = action {
                             context.sharedContext.applicationBindings.openUrl(url)
@@ -469,6 +372,28 @@ func infoItems(
                             context.sharedContext.applicationBindings.openUrl(url)
                         }
                     }))
+                    
+                    currentPeerInfoSection = .peerInfoTrailing
+                }
+                
+                if let agentKeys, !agentKeys.isEmpty {
+                    let providers = data.agentState?.providers ?? []
+                    for key in agentKeys {
+                        let provider = providers.first(where: { $0.id == key.provider }) ?? EngineAgentProvider(id: key.provider, title: key.provider, vendor: "", keyUrl: "", modelsSearchable: false, iconEmojiId: nil)
+                        let isActive = agentKeys.count > 1 && data.agentState?.settings?.activeProvider == key.provider
+                        items[.agentProviders]!.append(PeerInfoScreenAgentProviderItem(id: "agent_\(key.provider)", context: context, provider: provider, isActive: isActive, action: agentKeys.count > 1 ? {
+                            interaction.setAgentActiveProvider(key.provider)
+                        } : nil, contextAction: { node, gesture in
+                            interaction.openAgentProviderContextMenu(key.provider, node, gesture)
+                        }))
+                    }
+                    let connectedIds = Set(agentKeys.map(\.provider))
+                    if providers.contains(where: { !connectedIds.contains($0.id) }) {
+                        items[.agentProviders]!.append(PeerInfoScreenActionItem(id: ItemAgentAddProvider, text: presentationData.strings.Agent_AddAnotherProvider, color: .accent, icon: generateTintedImage(image: UIImage(bundleImageName: "Chat/Input/Text/InputAIIcon"), color: presentationData.theme.list.itemAccentColor), alignment: .peerList, action: {
+                            interaction.openAgentConnect()
+                        }))
+                    }
+                    items[.agentProviders]!.append(PeerInfoScreenCommentItem(id: ItemAgentProvidersInfo, text: presentationData.strings.Agent_ProvidersInfo))
                     
                     currentPeerInfoSection = .peerInfoTrailing
                 }
@@ -569,13 +494,23 @@ func infoItems(
                     }
                 }
                 
+                // Report is in the More menu; a header without More (a secret chat with a non-contact) offers it as a
+                // row instead. On a secret chat it reports the user.
+                var isSecretChat = false
+                if let chatPeer = data.chatPeer, case .secretChat = chatPeer {
+                    isSecretChat = true
+                }
+                if !peerInfoUserHeaderHasMore(user, isSecretChat: isSecretChat, isContact: data.isContact) && peerInfoCanReportUser(user, accountPeerId: context.account.peerId) {
+                    items[currentPeerInfoSection]!.append(PeerInfoScreenActionItem(id: ItemReport, text: presentationData.strings.ReportPeer_Report, action: {
+                        interaction.openReport(.default)
+                    }))
+                }
+                
                 if let encryptionKeyFingerprint = data.encryptionKeyFingerprint {
                     items[currentPeerInfoSection]!.append(PeerInfoScreenDisclosureEncryptionKeyItem(id: ItemEncryptionKey, text: presentationData.strings.Profile_EncryptionKey, fingerprint: encryptionKeyFingerprint, action: {
                         interaction.openEncryptionKey()
                     }))
                 }
-                
-                items[currentPeerInfoSection]!.append(makeGhostModeDisclosureItem(peerId: user.id, presentationData: presentationData, interaction: interaction))
                                 
                 let revenueBalance = data.revenueStatsState?.balances.currentBalance.amount.value ?? 0
                 let overallRevenueBalance = data.revenueStatsState?.balances.overallRevenue.amount.value ?? 0
@@ -626,14 +561,36 @@ func infoItems(
                             |> deliverOnMainQueue).startStandalone()
                             
                             let _ = updateWebAppPermissionsStateInteractively(context: context, peerId: user.id) { current in
-                                return WebAppPermissionsState(location: current?.location, emojiStatus: WebAppPermissionsState.EmojiStatus(isRequested: true))
+                                var state = current ?? .empty
+                                state.emojiStatus = WebAppPermissionsState.EmojiStatus(isRequested: true)
+                                return state
                             }.startStandalone()
                         }))
                     }
                     if data.webAppPermissions?.location?.isRequested == true || data.webAppPermissions?.location?.isAllowed == true {
                         items[.permissions]!.append(PeerInfoScreenSwitchItem(id: ItemBotPermissionsLocation, text: presentationData.strings.PeerInfo_Permissions_Geolocation, value: data.webAppPermissions?.location?.isAllowed ?? false, icon: PresentationResourcesSettings.location, isLocked: false, toggled: { value in
                             let _ = updateWebAppPermissionsStateInteractively(context: context, peerId: user.id) { current in
-                                return WebAppPermissionsState(location: WebAppPermissionsState.Location(isRequested: true, isAllowed: value), emojiStatus: current?.emojiStatus)
+                                var state = current ?? .empty
+                                state.location = WebAppPermissionsState.Location(isRequested: true, isAllowed: value)
+                                return state
+                            }.startStandalone()
+                        }))
+                    }
+                    if let camera = data.webAppPermissions?.camera, camera.isRequested || camera.isAllowed {
+                        items[.permissions]!.append(PeerInfoScreenSwitchItem(id: ItemBotPermissionsCamera, text: presentationData.strings.PeerInfo_Permissions_Camera, value: camera.isAllowed, icon: PresentationResourcesSettings.camera, isLocked: false, toggled: { value in
+                            let _ = updateWebAppPermissionsStateInteractively(context: context, peerId: user.id) { current in
+                                var state = current ?? .empty
+                                state.camera = WebAppPermissionsState.MediaAccess(isRequested: true, isAllowed: value)
+                                return state
+                            }.startStandalone()
+                        }))
+                    }
+                    if let microphone = data.webAppPermissions?.microphone, microphone.isRequested || microphone.isAllowed {
+                        items[.permissions]!.append(PeerInfoScreenSwitchItem(id: ItemBotPermissionsMicrophone, text: presentationData.strings.PeerInfo_Permissions_Microphone, value: microphone.isAllowed, icon: PresentationResourcesSettings.microphone, isLocked: false, toggled: { value in
+                            let _ = updateWebAppPermissionsStateInteractively(context: context, peerId: user.id) { current in
+                                var state = current ?? .empty
+                                state.microphone = WebAppPermissionsState.MediaAccess(isRequested: true, isAllowed: value)
+                                return state
                             }.startStandalone()
                         }))
                     }
@@ -651,6 +608,20 @@ func infoItems(
                 if let botInfo = user.botInfo, botInfo.flags.contains(.canEdit) {
                     items[currentPeerInfoSection]!.append(PeerInfoScreenDisclosureItem(id: ItemBotSettings, label: .none, text: presentationData.strings.Bot_Settings, icon: PresentationResourcesSettings.settings, action: {
                         interaction.openEditing()
+                    }))
+                }
+                
+                if canInviteUsersToBot(user) {
+                    items[currentPeerInfoSection]!.append(PeerInfoScreenActionItem(id: ItemBotInviteUsers, text: presentationData.strings.PeerInfo_InviteToBot, color: .accent, icon: UIImage(bundleImageName: "Contact List/AddMemberIcon"), action: {
+                        guard let controller = interaction.getController() else {
+                            return
+                        }
+                        context.sharedContext.openResolvedUrl(.botInvite(peerId: user.id), context: context, urlContext: .generic, navigationController: controller.navigationController as? NavigationController, forceExternal: false, forceUpdate: false, openPeer: { _, _ in
+                        }, sendFile: nil, sendSticker: nil, sendEmoji: nil, requestMessageActionUrlAuth: nil, joinVoiceChat: nil, present: { [weak controller] c, a in
+                            controller?.present(c, in: .window(.root), with: a)
+                        }, dismissInput: { [weak controller] in
+                            controller?.view.endEditing(true)
+                        }, contentContext: nil, progress: nil, completion: nil)
                     }))
                 }
                 
@@ -685,12 +656,11 @@ func infoItems(
             }
         }
     } else if case let .channel(channel) = data.peer {
-        let ItemChannelId = 99
+        let ItemSGRecentActions = 20 // MARK: Swiftgram
+        
         let ItemUsername = 1
         let ItemUsernameInfo = 2
         let ItemAbout = 3
-        let ItemLocationHeader = 4
-        let ItemLocation = 5
         let ItemAdmins = 6
         let ItemMembers = 7
         let ItemMemberRequests = 8
@@ -723,9 +693,7 @@ func infoItems(
                     icon: .qrCode,
                     action: { _, progress in
                         interaction.openUsername(linkText, true, progress)
-                    }, longTapAction: { sourceNode in
-                        interaction.openPeerInfoContextMenu(.link(customLink: linkText), sourceNode, nil)
-                    }, linkItemAction: { type, item, _, _, progress in
+                    }, longTapAction: nil, linkItemAction: { type, item, _, _, progress in // MARK: Swiftgram
                         if case .tap = type {
                             if case let .mention(username) = item {
                                 interaction.openUsername(String(username.suffix(from: username.index(username.startIndex, offsetBy: 1))), false, progress)
@@ -733,6 +701,8 @@ func infoItems(
                         }
                     }, iconAction: {
                         interaction.openQrCode()
+                    }, contextAction: { sourceNode, gesture, _ in // MARK: Swiftgram
+                        interaction.openSgContextMenu(sourceNode, gesture, .copyLink(text: linkText)) // MARK: Swiftgram
                     }, requestLayout: { animated in
                         interaction.requestLayout(animated)
                     }
@@ -744,43 +714,6 @@ func infoItems(
                 items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemUsernameInfo, text: presentationData.strings.PeerInfo_PrivateShareLinkInfo))
             }
         } else {
-            if let location = (data.cachedData as? CachedChannelData)?.peerGeoLocation {
-                items[.groupLocation]!.append(PeerInfoScreenHeaderItem(id: ItemLocationHeader, text: presentationData.strings.GroupInfo_Location.uppercased()))
-                
-                let imageSignal = chatMapSnapshotImage(engine: context.engine, resource: MapSnapshotMediaResource(latitude: location.latitude, longitude: location.longitude, width: 90, height: 90))
-                items[.groupLocation]!.append(PeerInfoScreenAddressItem(
-                    id: ItemLocation,
-                    label: "",
-                    text: location.address.replacingOccurrences(of: ", ", with: "\n"),
-                    imageSignal: imageSignal,
-                    action: {
-                        interaction.openLocation()
-                    }
-                ))
-            }
-            
-            if RayGramSettings.showUserId {
-                let channelIdString = "\(channel.id.id._internalGetInt64Value())"
-                items[currentPeerInfoSection]!.append(
-                    PeerInfoScreenLabeledValueItem(
-                        id: ItemChannelId,
-                        label: "ID",
-                        text: channelIdString,
-                        textColor: .accent,
-                        action: { _, _ in
-                            UIPasteboard.general.string = channelIdString
-                            interaction.getController()?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_TextCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
-                        },
-                        contextAction: { node, gesture, _ in
-                            presentIdContextMenu(controller: interaction.getController(), presentationData: presentationData, idString: channelIdString, node: node, gesture: gesture)
-                        },
-                        requestLayout: { animated in
-                            interaction.requestLayout(animated)
-                        }
-                    )
-                )
-            }
-            
             if let mainUsername = channel.addressName {
                 var additionalUsernames: String?
                 let usernames = channel.usernames.filter { $0.isActive && $0.username != mainUsername }
@@ -798,20 +731,20 @@ func infoItems(
                         icon: .qrCode,
                         action: { _, progress in
                             interaction.openUsername(mainUsername, true, progress)
-                        }, longTapAction: { sourceNode in
-                            interaction.openPeerInfoContextMenu(.link(customLink: nil), sourceNode, nil)
-                        }, linkItemAction: { type, item, sourceNode, sourceRect, progress in
+                        }, longTapAction: nil, linkItemAction: { type, item, sourceNode, _, progress in // MARK: Swiftgram
                             if case .tap = type {
                                 if case let .mention(username) = item {
                                     interaction.openUsername(String(username.suffix(from: username.index(username.startIndex, offsetBy: 1))), false, progress)
                                 }
                             } else if case .longTap = type {
                                 if case let .mention(username) = item {
-                                    interaction.openPeerInfoContextMenu(.link(customLink: username), sourceNode, sourceRect)
+                                    interaction.openSgContextMenu(sourceNode, nil, .copyLink(text: username)) // MARK: Swiftgram
                                 }
                             }
                         }, iconAction: {
                             interaction.openQrCode()
+                        }, contextAction: { sourceNode, gesture, _ in // MARK: Swiftgram
+                            interaction.openSgContextMenu(sourceNode, gesture, .copyLink(text: "https://t.me/\(mainUsername)")) // MARK: Swiftgram
                         }, requestLayout: { animated in
                             interaction.requestLayout(animated)
                         }
@@ -838,7 +771,7 @@ func infoItems(
                     aboutText = nil
                 }
                 
-                if let aboutText = aboutText {
+                if let aboutText = aboutText, !(aboutText == cachedData.about && rgPeerInfoHidesItem(.description, data: data, context: context, interaction: interaction)) { // RAY: features may hide the description, never a scam / fake warning (RGPeerInfoHooks.hidesItem)
                     var enabledEntities = enabledPublicBioEntities
                     if case .group = channel.info {
                         enabledEntities = enabledPrivateBioEntities
@@ -861,8 +794,6 @@ func infoItems(
                     }))
                 }
                 
-                items[currentPeerInfoSection]!.append(makeGhostModeDisclosureItem(peerId: channel.id, presentationData: presentationData, interaction: interaction))
-                
                 if let linkedCommunityData = data.linkedCommunityData, case .member = linkedCommunityData.peer.participationStatus {
                     items[.community]!.append(PeerInfoScreenCommunityItem(
                         id: ItemCommunity,
@@ -881,7 +812,7 @@ func infoItems(
 
                 if case .broadcast = channel.info {
                     var canEditMembers = false
-                    if channel.hasPermission(.banMembers) {
+                    if channel.adminRights != nil || channel.flags.contains(.isCreator) || RGExtrasPolicy.adminListsForAllAdmins { // MARK: Swiftgram + RAY
                         canEditMembers = true
                     }
                     if canEditMembers {
@@ -963,6 +894,17 @@ func infoItems(
                     items[section]!.append(PeerInfoScreenDisclosureItem(id: ItemEdit, label: .none, text: settingsTitle, icon: PresentationResourcesSettings.settings, action: {
                         interaction.openEditing()
                     }))
+
+                    // MARK: Swiftgram
+                    if channel.hasPermission(.banMembers) || channel.flags.contains(.isCreator) {
+                        items[section]!.append(PeerInfoScreenDisclosureItem(id: ItemSGRecentActions, label: .none, text: settingsTitle, icon: PresentationResourcesSettings.recentActions, action: {
+                            interaction.openRecentActions()
+                        }))
+                    } else if case .broadcast = channel.info, RGExtrasPolicy.showsRecentActionsInProfile {
+                        // RAY: «Недавние действия» in a channel's profile (RGExtrasPolicy.showsRecentActionsInProfile)
+                        items[section]!.append(PeerInfoScreenDisclosureItem(id: "rg.recentActions", label: .none, text: presentationData.strings.Group_Info_AdminLog, icon: PresentationResourcesSettings.recentActions, action: { interaction.openRecentActions() }))
+                    }
+                    //
                 }
                 
                 if channel.hasPermission(.manageDirect), let personalChannel = data.personalChannel {
@@ -982,29 +924,6 @@ func infoItems(
             }
         }
     } else if case let .legacyGroup(group) = data.peer {
-        if RayGramSettings.showUserId {
-            let ItemGroupId = 100
-            let groupIdString = "\(group.id.id._internalGetInt64Value())"
-            items[currentPeerInfoSection]!.append(
-                PeerInfoScreenLabeledValueItem(
-                    id: ItemGroupId,
-                    label: "ID",
-                    text: groupIdString,
-                    textColor: .accent,
-                    action: { _, _ in
-                        UIPasteboard.general.string = groupIdString
-                        interaction.getController()?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_TextCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
-                    },
-                    contextAction: { node, gesture, _ in
-                        presentIdContextMenu(controller: interaction.getController(), presentationData: presentationData, idString: groupIdString, node: node, gesture: gesture)
-                    },
-                    requestLayout: { animated in
-                        interaction.requestLayout(animated)
-                    }
-                )
-            )
-        }
-        
         if let cachedData = data.cachedData as? CachedGroupData {
             let aboutText: String?
             if group.isFake {
@@ -1017,15 +936,13 @@ func infoItems(
                 aboutText = nil
             }
             
-            if let aboutText = aboutText {
+            if let aboutText = aboutText, !(aboutText == cachedData.about && rgPeerInfoHidesItem(.description, data: data, context: context, interaction: interaction)) { // RAY: features may hide the description, never a scam / fake warning (RGPeerInfoHooks.hidesItem)
                 items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: 0, label: presentationData.strings.Channel_Info_Description, text: aboutText, textColor: .primary, textBehavior: .multiLine(maxLines: 100, enabledEntities: enabledPrivateBioEntities), action: isMyProfile ? { node, _ in
                     bioContextAction(node, nil, nil)
                 } : nil, linkItemAction: bioLinkAction, contextAction: bioContextAction, requestLayout: { animated in
                     interaction.requestLayout(animated)
                 }))
             }
-            
-            items[currentPeerInfoSection]!.append(makeGhostModeDisclosureItem(peerId: group.id, presentationData: presentationData, interaction: interaction))
         }
     }
     
@@ -1084,6 +1001,16 @@ func infoItems(
         }
     }
     
+    // RAY: only suppress the Swiftgram DC label if a RayGram DC row was actually appended.
+    let infoItemCount = items[.peerInfo]!.count
+    let hasRGDataCenter = rgAppendPeerInfoRows(&items[.peerInfo]!, data: data, context: context, interaction: interaction)
+    // The mini-app terms become part of the card when RayGram adds info rows after them.
+    if items[.peerInfo]!.count > infoItemCount,
+       let footer = items[.peerInfo]!.first(where: { $0.id == ItemAppFooter }) as? PeerInfoScreenCommentItem {
+        footer.isInsideCard = true
+    }
+    items[.swiftgram]!.append(contentsOf: sgPeerInfoProfileItems(nearestChatParticipant: nearestChatParticipant, data: data, context: context, presentationData: presentationData, interaction: interaction, isMyProfile: isMyProfile, hasRGDataCenter: hasRGDataCenter)) // MARK: Swiftgram
+
     var result: [(AnyHashable, [PeerInfoScreenItem])] = []
     for section in InfoSection.allCases {
         if let sectionItems = items[section], !sectionItems.isEmpty {
@@ -1096,7 +1023,6 @@ func infoItems(
 func editingItems(data: PeerInfoScreenData?, boostStatus: ChannelBoostStatus?, state: PeerInfoState, chatLocation: ChatLocation, context: AccountContext, presentationData: PresentationData, interaction: PeerInfoInteraction) -> [(AnyHashable, [PeerInfoScreenItem])] {
     enum Section: Int, CaseIterable {
         case notifications
-        case groupLocation
         case peerPublicSettings
         case peerNote
         case peerDataSettings
@@ -1271,7 +1197,7 @@ func editingItems(data: PeerInfoScreenData?, boostStatus: ChannelBoostStatus?, s
                     }
                     
                     let imageSignal: Signal<UIImage?, NoError>
-                    if let representation, let signal = peerAvatarImage(account: context.account, peerReference: PeerReference(user), authorOfMessage: nil, representation: representation, displayDimensions: CGSize(width: 28.0, height: 28.0)) {
+                    if let representation, let signal = peerAvatarImage(account: context.account, peerReference: PeerReference(user), authorOfMessage: nil, representation: representation, displayDimensions: CGSize(width: 28.0, height: 28.0), clipStyle: rgAvatarClipStyle(.round)) { // RAY: square avatars (clipStyle)
                         imageSignal = signal
                         |> map { data -> UIImage? in
                             return data?.0
@@ -1486,7 +1412,7 @@ func editingItems(data: PeerInfoScreenData?, boostStatus: ChannelBoostStatus?, s
                 }
                 
                 var canEditMembers = false
-                if channel.hasPermission(.banMembers) && (channel.adminRights != nil || channel.flags.contains(.isCreator)) {
+                if /*channel.hasPermission(.banMembers) &&*/ (channel.adminRights != nil || channel.flags.contains(.isCreator)) { // MARK: Swiftgram
                     canEditMembers = true
                 }
                 if canEditMembers {
@@ -1595,8 +1521,6 @@ func editingItems(data: PeerInfoScreenData?, boostStatus: ChannelBoostStatus?, s
                 let ItemMemberRequests = 109
                 let ItemRemovedUsers = 110
                 let ItemRecentActions = 111
-                let ItemLocationHeader = 112
-                let ItemLocation = 113
                 let ItemDeleteGroup = 115
                 let ItemReactions = 116
                 let ItemTopics = 117
@@ -1612,45 +1536,15 @@ func editingItems(data: PeerInfoScreenData?, boostStatus: ChannelBoostStatus?, s
                 let isPublic = channel.addressName != nil
                 
                 if let cachedData = data.cachedData as? CachedChannelData {
-                    if isCreator, let location = cachedData.peerGeoLocation {
-                        items[.groupLocation]!.append(PeerInfoScreenHeaderItem(id: ItemLocationHeader, text: presentationData.strings.GroupInfo_Location.uppercased()))
-                        
-                        let imageSignal = chatMapSnapshotImage(engine: context.engine, resource: MapSnapshotMediaResource(latitude: location.latitude, longitude: location.longitude, width: 90, height: 90))
-                        items[.groupLocation]!.append(PeerInfoScreenAddressItem(
-                            id: ItemLocation,
-                            label: "",
-                            text: location.address.replacingOccurrences(of: ", ", with: "\n"),
-                            imageSignal: imageSignal,
-                            action: {
-                                interaction.openLocation()
-                            }
-                        ))
-                    }
-                    
                     if isCreator || (channel.adminRights != nil && channel.hasPermission(.pinMessages)) {
-                        if cachedData.peerGeoLocation != nil {
-                            if isCreator {
-                                let linkText: String
-                                if let username = channel.addressName {
-                                    linkText = "@\(username)"
-                                } else {
-                                    linkText = presentationData.strings.GroupInfo_PublicLinkAdd
-                                }
-                                items[.peerSettings]!.append(PeerInfoScreenDisclosureItem(id: ItemUsername, label: .text(linkText), text: presentationData.strings.GroupInfo_PublicLink, icon: PresentationResourcesSettings.links, action: {
-                                    interaction.editingOpenPublicLinkSetup()
-                                }))
-                            }
-                        } else {
-                            if cachedData.flags.contains(.canChangeUsername) {
-                                
-                                items[.peerPublicSettings]!.append(PeerInfoScreenDisclosureItem(id: ItemUsername, label: .text(isPublic ? presentationData.strings.Group_Setup_TypePublic : presentationData.strings.Group_Setup_TypePrivate), text: presentationData.strings.GroupInfo_GroupType, icon: PresentationResourcesSettings.groupType, action: {
-                                    interaction.editingOpenPublicLinkSetup()
-                                }))
-                            }
+                        if cachedData.flags.contains(.canChangeUsername) {
+                            items[.peerPublicSettings]!.append(PeerInfoScreenDisclosureItem(id: ItemUsername, label: .text(isPublic ? presentationData.strings.Group_Setup_TypePublic : presentationData.strings.Group_Setup_TypePrivate), text: presentationData.strings.GroupInfo_GroupType, icon: PresentationResourcesSettings.groupType, action: {
+                                interaction.editingOpenPublicLinkSetup()
+                            }))
                         }
                     }
                     
-                    if (isCreator && (channel.addressName?.isEmpty ?? true) && cachedData.peerGeoLocation == nil) || (!isCreator && channel.adminRights?.rights.contains(.canInviteUsers) == true) {
+                    if (isCreator && (channel.addressName?.isEmpty ?? true)) || (!isCreator && channel.adminRights?.rights.contains(.canInviteUsers) == true) {
                         let invitesText: String
                         if let count = data.invitations?.count, count > 0 {
                             invitesText = "\(count)"
@@ -1663,7 +1557,7 @@ func editingItems(data: PeerInfoScreenData?, boostStatus: ChannelBoostStatus?, s
                         }))
                     }
                             
-                    if (isCreator || (channel.adminRights != nil && channel.hasPermission(.pinMessages))) && cachedData.peerGeoLocation == nil {
+                    if isCreator || (channel.adminRights != nil && channel.hasPermission(.pinMessages)) {
                         if let linkedDiscussionPeer = data.linkedDiscussionPeer {
                             let peerTitle: String
                             if let addressName = linkedDiscussionPeer.addressName, !addressName.isEmpty {
@@ -1743,7 +1637,7 @@ func editingItems(data: PeerInfoScreenData?, boostStatus: ChannelBoostStatus?, s
                         }))
                     }
 
-                    if (isCreator || (channel.adminRights != nil && channel.hasPermission(.banMembers))) && cachedData.peerGeoLocation == nil, !isPublic, case .known(nil) = cachedData.linkedDiscussionPeerId, !channel.isForumOrMonoForum {
+                    if isCreator || (channel.adminRights != nil && channel.hasPermission(.banMembers)), !isPublic, case .known(nil) = cachedData.linkedDiscussionPeerId, !channel.isForumOrMonoForum {
                         items[.peerPublicSettings]!.append(PeerInfoScreenDisclosureItem(id: ItemPreHistory, label: .text(cachedData.flags.contains(.preHistoryEnabled) ? presentationData.strings.GroupInfo_GroupHistoryVisible : presentationData.strings.GroupInfo_GroupHistoryHidden), text: presentationData.strings.GroupInfo_GroupHistoryShort, icon: PresentationResourcesSettings.chatHistory, action: {
                             interaction.editingOpenPreHistorySetup()
                         }))

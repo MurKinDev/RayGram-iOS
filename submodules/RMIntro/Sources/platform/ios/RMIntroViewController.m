@@ -66,6 +66,51 @@ typedef enum {
 }
 @end
 
+// The page dots, for VoiceOver an adjustable "Page" element: swiping up/down shows the next/previous page, as a
+// sideways swipe on the pages does. Everything is computed when VoiceOver asks.
+@interface RMIntroPageControl : UIPageControl
+
+@property (nonatomic, copy) NSString *pageAccessibilityLabel;
+@property (nonatomic, copy) NSString *(^pageAccessibilityValue)(NSInteger page, NSInteger count);
+@property (nonatomic, copy) void (^showPage)(NSInteger page);
+
+@end
+
+@implementation RMIntroPageControl
+
+- (BOOL)isAccessibilityElement {
+    return true;
+}
+
+- (NSString *)accessibilityLabel {
+    return _pageAccessibilityLabel;
+}
+
+- (NSString *)accessibilityValue {
+    if (_pageAccessibilityValue) {
+        return _pageAccessibilityValue(self.currentPage + 1, self.numberOfPages);
+    }
+    return [super accessibilityValue];
+}
+
+- (UIAccessibilityTraits)accessibilityTraits {
+    return UIAccessibilityTraitAdjustable;
+}
+
+- (void)accessibilityIncrement {
+    if (_showPage && self.currentPage + 1 < self.numberOfPages) {
+        _showPage(self.currentPage + 1);
+    }
+}
+
+- (void)accessibilityDecrement {
+    if (_showPage && self.currentPage > 0) {
+        _showPage(self.currentPage - 1);
+    }
+}
+
+@end
+
 @interface RMIntroView : UIView
 
 @property (nonatomic, copy) void (^onLayout)();
@@ -108,6 +153,9 @@ typedef enum {
     UIView *_startButton;
     
     bool _loadedView;
+    bool _rgStaticLogo; // RAY: client branding — the still RayGram icon replaces the animated logo
+    
+    NSInteger _accessibilityPendingPage;
 }
 @end
 
@@ -120,6 +168,7 @@ typedef enum {
     if (self != nil)
     {
         _isEnabled = true;
+        _accessibilityPendingPage = -1;
         
         _backgroundColor = backgroundColor;
         _primaryColor = primaryColor;
@@ -156,6 +205,14 @@ typedef enum {
                 }
             } else {
                 englishStrings[key] = key;
+            }
+        }
+        // RAY: client branding — the intro reads en.lproj directly, past PresentationStrings'
+        // rgBrandedString, so «Telegram» on its pages becomes the app's display name here
+        NSString *rgBrandName = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleDisplayName"];
+        if ([rgBrandName isKindOfClass:[NSString class]] && rgBrandName.length != 0 && ![rgBrandName isEqualToString:@"Telegram"]) {
+            for (NSString *key in stringKeys) {
+                englishStrings[key] = [englishStrings[key] stringByReplacingOccurrencesOfString:@"Telegram" withString:rgBrandName];
             }
         }
         _englishStrings = englishStrings;
@@ -213,6 +270,13 @@ typedef enum {
 
 - (void)startTimer
 {
+    if (_rgStaticLogo) { // RAY: nothing to animate with the still logo
+        return;
+    }
+#if TARGET_OS_MACCATALYST
+    // Catalyst: the intro logo is static (no GL animation), so there is no render loop to drive.
+    return;
+#endif
     if (_updateAndRenderTimer == nil)
     {
         _updateAndRenderTimer = [NSTimer timerWithTimeInterval:1.0f / 60.0f target:self selector:@selector(updateAndRender) userInfo:nil repeats:true];
@@ -272,6 +336,45 @@ typedef enum {
 
 - (void)loadGL
 {
+#if TARGET_OS_MACCATALYST
+    // Catalyst: OpenGL ES / GLKit do not exist on Mac Catalyst. Instead of the animated GL intro, show the static
+    // fallback: the sphere and paper-plane textures of the animation as plain image views, laid out exactly where the
+    // GLKView would be, so the rest of the intro (pages, page control, start button, snapshots) works unchanged.
+    if (!_isOpenGLLoaded)
+    {
+        bool isIpad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
+
+        CGFloat size = 200;
+        if (isIpad)
+            size *= 1.2;
+
+        int height = 50;
+        if (isIpad)
+            height += 138 / 2;
+
+        _glkView = [[UIView alloc] initWithFrame:CGRectMake(self.view.bounds.size.width / 2 - size / 2, height, size, size)];
+        _glkView.backgroundColor = _backgroundColor;
+        _glkView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+        _glkView.userInteractionEnabled = false;
+
+        UIImageView *sphereView = [[UIImageView alloc] initWithFrame:_glkView.bounds];
+        sphereView.image = [UIImage imageNamed:@"telegram_sphere.png"];
+        sphereView.contentMode = UIViewContentModeScaleAspectFit;
+        sphereView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [_glkView addSubview:sphereView];
+
+        CGFloat planeWidth = floor(size * 0.41);
+        CGFloat planeHeight = floor(planeWidth * 74.0 / 82.0);
+        UIImageView *planeView = [[UIImageView alloc] initWithFrame:CGRectMake(floor((size - planeWidth) / 2.0), floor((size - planeHeight) / 2.0), planeWidth, planeHeight)];
+        planeView.image = [UIImage imageNamed:@"telegram_plane1.png"];
+        planeView.contentMode = UIViewContentModeScaleAspectFit;
+        planeView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+        [_glkView addSubview:planeView];
+
+        [self.view addSubview:_glkView];
+        _isOpenGLLoaded = true;
+    }
+#else
 #if TARGET_OS_SIMULATOR && defined(__aarch64__)
     return;
 #endif
@@ -301,12 +404,34 @@ typedef enum {
         _glkView.userInteractionEnabled = false;
         _glkView.delegate = self;
         
+        // RAY: client branding — Telegram's animated logo is not drawn; the app's own icon stands
+        // still in its place (the view keeps its frame, layout and entrance animation)
+        UIImage *rgLogo = [UIImage imageNamed:@"RayGramIcon@3x"];
+        if (rgLogo != nil) {
+            _glkView.delegate = nil;
+            CGFloat logoSide = isIpad ? 144.0f : 120.0f;
+            UIImageView *logoView = [[UIImageView alloc] initWithFrame:CGRectMake((size - logoSide) / 2.0f, (size - logoSide) / 2.0f, logoSide, logoSide)];
+            logoView.image = rgLogo;
+            logoView.contentMode = UIViewContentModeScaleAspectFill;
+            logoView.layer.cornerRadius = logoSide * 0.2237f;
+            if (@available(iOS 13.0, *)) {
+                logoView.layer.cornerCurve = kCACornerCurveContinuous;
+            }
+            logoView.clipsToBounds = true;
+            [_glkView addSubview:logoView];
+            [self.view addSubview:_glkView];
+            _rgStaticLogo = true;
+            _isOpenGLLoaded = true;
+            return;
+        }
+
         [self setupGL];
         [self.view addSubview:_glkView];
         
         [self startTimer];
         _isOpenGLLoaded = true;
     }
+#endif
 }
 
 - (void)freeGL
@@ -316,10 +441,12 @@ typedef enum {
 
     [self stopTimer];
     
+#if !TARGET_OS_MACCATALYST // Catalyst: no EAGLContext; _glkView is a plain UIView
     if ([EAGLContext currentContext] == _glkView.context)
         [EAGLContext setCurrentContext:nil];
 
     _context = nil;
+#endif
     [_glkView removeFromSuperview];
     _glkView = nil;
     _isOpenGLLoaded = false;
@@ -380,7 +507,15 @@ typedef enum {
     
     [self.view addSubview:_alternativeLanguageButton];
     
-    _pageControl = [[UIPageControl alloc] init];
+    RMIntroPageControl *pageControl = [[RMIntroPageControl alloc] init];
+    pageControl.pageAccessibilityLabel = _pageAccessibilityLabel;
+    pageControl.pageAccessibilityValue = _pageAccessibilityValue;
+    __weak RMIntroViewController *weakSelf = self;
+    pageControl.showPage = ^(NSInteger page) {
+        __strong RMIntroViewController *strongSelf = weakSelf;
+        [strongSelf accessibilityShowPage:page];
+    };
+    _pageControl = pageControl;
     _pageControl.autoresizingMask = UIViewAutoresizingFlexibleBottomMargin;
     _pageControl.userInteractionEnabled = false;
     [_pageControl setNumberOfPages:6];
@@ -390,10 +525,22 @@ typedef enum {
 }
 
 - (UIView *)createAnimationSnapshot {
+#if TARGET_OS_MACCATALYST
+    // Catalyst: no GLKView snapshot; snapshot the static logo view instead.
+    UIView *snapshotView = [_glkView snapshotViewAfterScreenUpdates:false];
+    snapshotView.frame = _glkView.frame;
+    return snapshotView;
+#else
+    if (_rgStaticLogo) { // RAY: the still logo is a plain view, not GL content
+        UIView *snapshotView = [_glkView snapshotViewAfterScreenUpdates:false];
+        snapshotView.frame = _glkView.frame;
+        return snapshotView;
+    }
     UIImage *image = _glkView.snapshot;
     UIImageView *imageView = [[UIImageView alloc] initWithFrame:_glkView.frame];
     imageView.image = image;
     return imageView;
+#endif
 }
 
 - (UIView *)createTextSnapshot {
@@ -595,7 +742,11 @@ typedef enum {
 
 - (void)updateAndRender
 {
+#if TARGET_OS_MACCATALYST
+    // Catalyst: the logo is static; nothing to render.
+#else
     [_glkView display];
+#endif
 }
 
 - (void)dealloc
@@ -610,6 +761,9 @@ typedef enum {
 
 - (void)setupGL
 {
+#if TARGET_OS_MACCATALYST
+    // Catalyst: OpenGL ES is unavailable on Mac Catalyst; the GL intro renderer is compiled out (see loadGL).
+#else
     [EAGLContext setCurrentContext:_glkView.context];
     
     UIColor *color = _backgroundColor;
@@ -638,10 +792,12 @@ typedef enum {
     
     on_surface_created();
     on_surface_changed(200, 200, 1, 0,0,0,0,0);
+#endif
 }
 
 #pragma mark - GLKView delegate methods
 
+#if !TARGET_OS_MACCATALYST // Catalyst: no GLKView / GLKViewDelegate on Mac Catalyst
 - (void)glkView:(GLKView *)__unused view drawInRect:(CGRect)__unused rect
 {
     double time = CFAbsoluteTimeGetCurrent();
@@ -651,6 +807,7 @@ typedef enum {
     
     on_draw_frame();
 }
+#endif
 
 static CGFloat x;
 static bool justEndDragging;
@@ -665,9 +822,11 @@ NSInteger _current_page_end;
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView
 {
+#if !TARGET_OS_MACCATALYST // Catalyst: no GL animation to drive with the scroll offset
     CGFloat offset = (scrollView.contentOffset.x - _currentPage * scrollView.frame.size.width) / self.view.frame.size.width;
     
     set_scroll_offset((float)offset);
+#endif
     
     if (justEndDragging)
     {
@@ -711,6 +870,28 @@ NSInteger _current_page_end;
     }
     
     [_pageControl setCurrentPage:_currentPage];
+}
+
+- (void)accessibilityShowPage:(NSInteger)page {
+    page = MAX(0, MIN((NSInteger)_headlines.count - 1, page));
+    if (page == _currentPage) {
+        return;
+    }
+    // The pages' own scroll tracking only settles a page after a drag; a VoiceOver request names the page up front.
+    _currentPage = page;
+    _current_page_end = page;
+    _accessibilityPendingPage = page;
+    [_pageControl setCurrentPage:page];
+    [_pageScrollView setContentOffset:CGPointMake(page * _pageScrollView.frame.size.width, 0.0) animated:true];
+}
+
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)scrollView {
+    if (scrollView == _pageScrollView && _accessibilityPendingPage >= 0) {
+        NSInteger page = _accessibilityPendingPage;
+        _accessibilityPendingPage = -1;
+        NSString *value = _pageAccessibilityValue ? _pageAccessibilityValue(page + 1, _pageControl.numberOfPages) : nil;
+        UIAccessibilityPostNotification(UIAccessibilityPageScrolledNotification, value);
+    }
 }
 
 - (void)alternativeLanguageButtonPressed {

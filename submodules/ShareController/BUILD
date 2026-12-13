@@ -1,5 +1,9 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 
+sgdeps = [
+    "//Raygram/RGSimpleSettings:RGSimpleSettings"
+]
+
 swift_library(
     name = "ShareController",
     module_name = "ShareController",
@@ -9,26 +13,24 @@ swift_library(
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgdeps + [
+        "//submodules/PlatformRestrictionMatching:PlatformRestrictionMatching",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
-        "//submodules/Postbox:Postbox",
+        "//submodules/Display:Display",
         "//submodules/TelegramCore:TelegramCore",
-        "//submodules/SaveToCameraRoll:SaveToCameraRoll",
+        "//submodules/TelegramPresentationData:TelegramPresentationData",
+        "//submodules/TelegramUIPreferences:TelegramUIPreferences",
         "//submodules/StickerResources:StickerResources",
         "//submodules/UrlEscaping:UrlEscaping",
-        "//submodules/LocalizedPeerData:LocalizedPeerData",
-        "//submodules/ActionSheetPeerItem:ActionSheetPeerItem",
-        "//submodules/ChatListSearchRecentPeersNode:ChatListSearchRecentPeersNode",
-        "//submodules/PeerPresenceStatusManager:PeerPresenceStatusManager",
-        "//submodules/SelectablePeerNode:SelectablePeerNode",
         "//submodules/RadialStatusNode:RadialStatusNode",
         "//submodules/ActivityIndicator:ActivityIndicator",
         "//submodules/AppBundle:AppBundle",
         "//submodules/TelegramStringFormatting:TelegramStringFormatting",
         "//submodules/TelegramIntents:TelegramIntents",
         "//submodules/AccountContext:AccountContext",
+        # RAY: Swiftgram-parity settings (W5-SG)
+        "//Raygram/Features/Shared:RGFeaturesShared",
         "//submodules/SegmentedControlNode:SegmentedControlNode",
         "//submodules/WallpaperBackgroundNode:WallpaperBackgroundNode",
         "//submodules/ShimmerEffect:ShimmerEffect",
@@ -36,20 +38,8 @@ swift_library(
         "//submodules/AnimatedStickerNode:AnimatedStickerNode",
         "//submodules/TelegramAnimatedStickerNode:TelegramAnimatedStickerNode",
         "//submodules/TelegramUniversalVideoContent:TelegramUniversalVideoContent",
-        "//submodules/ComponentFlow:ComponentFlow",
-        "//submodules/TelegramUI/Components/EmojiStatusComponent:EmojiStatusComponent",
-        "//submodules/TelegramUI/Components/AnimationCache",
-        "//submodules/TelegramUI/Components/MultiAnimationRenderer",
-        "//submodules/UndoUI",
-        "//submodules/Components/MultilineTextComponent",
-        "//submodules/TelegramUI/Components/AnimatedTextComponent",
-        "//submodules/Components/BundleIconComponent",
-        "//submodules/TelegramUI/Components/LottieComponent",
-        "//submodules/TelegramUI/Components/MessageInputPanelComponent",
-        "//submodules/TelegramUI/Components/ChatEntityKeyboardInputNode",
-        "//submodules/TelegramUI/Components/Chat/ChatMessagePaymentAlertController",
-        "//submodules/ChatPresentationInterfaceState",
-        "//submodules/CheckNode",
+        "//submodules/OverlayStatusController:OverlayStatusController",
+        "//submodules/PresentationDataUtils:PresentationDataUtils",
     ],
     visibility = [
         "//visibility:public",

@@ -1,5 +1,4 @@
 import Foundation
-import LottieSettings
 import UIKit
 import Display
 import AsyncDisplayKit
@@ -79,6 +78,7 @@ extension ChatInputTextView: ChatSendMessageContextScreenTextInputSource {
 final class ChatSendMessageContextScreenComponent: Component {
     typealias EnvironmentType = ViewControllerComponentContainer.Environment
     
+    let sgTranslationContext: (outgoingMessageTranslateToLang: String?, translate: (() -> Void)?, changeTranslationLanguage: (() -> ())?)
     let initialData: ChatSendMessageContextScreen.InitialData
     let context: AccountContext
     let updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?
@@ -99,8 +99,9 @@ final class ChatSendMessageContextScreenComponent: Component {
     let availableMessageEffects: AvailableMessageEffects?
     let isPremium: Bool
     let richTextPreview: ChatSendMessageContextScreenRichTextPreview?
-
+    // MARK: Swiftgram
     init(
+        sgTranslationContext: (outgoingMessageTranslateToLang: String?, translate: (() -> Void)?, changeTranslationLanguage: (() -> ())?) = (outgoingMessageTranslateToLang: nil, translate: nil, changeTranslationLanguage: nil),
         initialData: ChatSendMessageContextScreen.InitialData,
         context: AccountContext,
         updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?,
@@ -122,6 +123,7 @@ final class ChatSendMessageContextScreenComponent: Component {
         isPremium: Bool,
         richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil
     ) {
+        self.sgTranslationContext = sgTranslationContext
         self.initialData = initialData
         self.context = context
         self.updatedPresentationData = updatedPresentationData
@@ -207,6 +209,7 @@ final class ChatSendMessageContextScreenComponent: Component {
         private var updateSourcePositionsDisplayLink: SharedDisplayLinkDriver.Link?
         
         private var stableSourceSendButtonFrame: CGRect?
+        private var sourceSendButtonInitialScale: CGFloat?
         
         override init(frame: CGRect) {
             self.backgroundView = BlurredBackgroundView(color: .clear, enableBlur: true)
@@ -469,7 +472,14 @@ final class ChatSendMessageContextScreenComponent: Component {
             } else {
                 switch self.presentationAnimationState {
                 case .initial:
-                    sendButtonScale = 0.75
+                    // The copy takes over from the size the source has when the menu opens: usually pressed in, but
+                    // not if the finger lifted while the menu's data was loading and the source has grown back.
+                    if let sourceSendButtonInitialScale = self.sourceSendButtonInitialScale {
+                        sendButtonScale = sourceSendButtonInitialScale
+                    } else {
+                        sendButtonScale = (component.sourceSendButton.asyncdisplaykit_node as? ChatSendMessageActionSheetControllerSourceSendButtonNode)?.sendButtonDisplayScale ?? 0.75
+                        self.sourceSendButtonInitialScale = sendButtonScale
+                    }
                 default:
                     sendButtonScale = 1.0
                 }
@@ -551,6 +561,29 @@ final class ChatSendMessageContextScreenComponent: Component {
                 
                 items.append(.separator)
             }
+            if case let .sendMessage(sendMessage) = component.params, let aiRewrite = sendMessage.aiRewrite {
+                // A setting of the chat rather than a way to send, so it goes first, apart from the sends: while the
+                // chat rewrites what is sent, turning that off; otherwise the AI Editor, once the menu is gone.
+                items.append(.action(ContextMenuActionItem(
+                    id: AnyHashable("aiRewrite"),
+                    text: aiRewrite.isOn ? environment.strings.Chat_SendMessageMenu_AIRewriteTurnOff : environment.strings.Chat_SendMessageMenu_RewriteWithAI,
+                    icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Input/Text/InputAIIcon"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak self] _, _ in
+                        guard let self else {
+                            return
+                        }
+                        if aiRewrite.isOn {
+                            aiRewrite.turnOff()
+                        } else {
+                            aiRewrite.open()
+                        }
+                        self.environment?.controller()?.dismiss()
+                    }
+                )))
+                items.append(.separator)
+            }
+            
             switch component.params {
             case let.sendMessage(sendMessage):
                 if !reminders {
@@ -652,6 +685,11 @@ final class ChatSendMessageContextScreenComponent: Component {
                         }
                     )))
                 }
+                // RAY: RayGram items (translation to the chat's language, W2-3)
+                if !sendMessage.additionalItems.isEmpty {
+                    items.append(.separator)
+                    items.append(contentsOf: sendMessage.additionalItems)
+                }
             case .editMessage:
                 items.append(.action(ContextMenuActionItem(
                     id: AnyHashable("silent"),
@@ -673,6 +711,78 @@ final class ChatSendMessageContextScreenComponent: Component {
                         self.environment?.controller()?.dismiss()
                     }
                 )))
+            }
+            
+            // MARK: Swiftgram
+            if !isSecret {
+                if let outgoingMessageTranslateToLang = component.sgTranslationContext.outgoingMessageTranslateToLang {
+                    var languageCode = presentationData.strings.baseLanguageCode
+                    let rawSuffix = "-raw"
+                    if languageCode.hasSuffix(rawSuffix) {
+                        languageCode = String(languageCode.dropLast(rawSuffix.count))
+                    }
+                   
+                    // Assuming, user want to send message in the same language the chat is
+                    let toLang = outgoingMessageTranslateToLang
+                    let key = "Translation.Language.\(toLang)"
+                    let translateTitle: String
+                    if let string = presentationData.strings.primaryComponent.dict[key] {
+                        translateTitle = presentationData.strings.Conversation_Translation_TranslateTo(string).string
+                    } else {
+                        let languageLocale = Locale(identifier: languageCode)
+                        let toLanguage = languageLocale.localizedString(forLanguageCode: toLang) ?? ""
+                        translateTitle = presentationData.strings.Conversation_Translation_TranslateToOther(toLanguage).string
+                    }
+                    
+                    items.append(.action(ContextMenuActionItem(
+                        id: AnyHashable("sgTranslate"),
+                        text: translateTitle,
+                        icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, _ in
+                            guard let self, let component = self.component else {
+                                return
+                            }
+                            self.animateOutToEmpty = true
+                            
+                            component.sgTranslationContext.translate?()
+                            self.environment?.controller()?.dismiss()
+                        }
+                    )))
+                   
+                    items.append(.action(ContextMenuActionItem(
+                        id: AnyHashable("sgChangeTranslateLang"),
+                        text: presentationData.strings.Translate_ChangeLanguage,
+                        icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Caption"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, _ in
+                            guard let self, let component = self.component else {
+                                return
+                            }
+                            self.animateOutToEmpty = true
+                            
+                            self.environment?.controller()?.dismiss()
+                            component.sgTranslationContext.changeTranslationLanguage?()
+                        }
+                    )))
+                   
+                } else {
+                    items.append(.action(ContextMenuActionItem(
+                        id: AnyHashable("sgChangeTranslateLang"),
+                        text: presentationData.strings.Conversation_Translation_TranslateToOther("...").string,
+                        icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Caption"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, _ in
+                            guard let self, let component = self.component else {
+                                return
+                            }
+                            self.animateOutToEmpty = true
+                            
+                            self.environment?.controller()?.dismiss()
+                            component.sgTranslationContext.changeTranslationLanguage?()
+                        }
+                    )))
+                }
             }
             
             if case .separator = items.last {
@@ -1074,10 +1184,10 @@ final class ChatSendMessageContextScreenComponent: Component {
                                 let standaloneReactionAnimation: AnimatedStickerNode
                                 var effectiveScale: CGFloat = 1.0
                                 #if targetEnvironment(simulator)
-                                standaloneReactionAnimation = DirectAnimatedStickerNode(lottieSettings: component.context.lottieRenderingSettings)
+                                standaloneReactionAnimation = DirectAnimatedStickerNode()
                                 effectiveScale = 1.4
                                 #else
-                                standaloneReactionAnimation = DirectAnimatedStickerNode(lottieSettings: component.context.lottieRenderingSettings)
+                                standaloneReactionAnimation = DirectAnimatedStickerNode()
                                 effectiveScale = 1.4
                                 #endif
                                 
@@ -1183,7 +1293,10 @@ final class ChatSendMessageContextScreenComponent: Component {
                 case .message, .media:
                     break
                 case .videoMessage:
-                    readyMessageItemFrame = CGRect(origin: CGPoint(x: floor((availableSize.width - messageItemSize.width) * 0.5), y: readySendButtonFrame.maxY - 6.0 - messageItemSize.height), size: messageItemSize)
+                    // Centred in the band beside iPhone Duo's side strip, where the video message camera puts the
+                    // circle this one animates from; equal insets keep it centred on the full width.
+                    let videoBandInsets: (left: CGFloat, right: CGFloat) = environment.safeInsets.left != environment.safeInsets.right ? (environment.safeInsets.left, environment.safeInsets.right) : (0.0, 0.0)
+                    readyMessageItemFrame = CGRect(origin: CGPoint(x: videoBandInsets.left + floor((availableSize.width - videoBandInsets.left - videoBandInsets.right - messageItemSize.width) * 0.5), y: readySendButtonFrame.maxY - 6.0 - messageItemSize.height), size: messageItemSize)
                 }
             }
             
@@ -1297,7 +1410,8 @@ final class ChatSendMessageContextScreenComponent: Component {
                         transition: transition
                     )
                 case .animatedOut:
-                    transition.setAlpha(view: actionsStackNode.view, alpha: 0.0)
+                    // The menu leaves by scale alone, as it came. Its native glass does not follow an alpha animation
+                    // of an ancestor: it vanished on the first frame while the rows were still fading out.
                     transition.setScale(view: actionsStackNode.view, scale: 0.001)
                     
                     messageItemView.animateOut(
@@ -1326,7 +1440,7 @@ final class ChatSendMessageContextScreenComponent: Component {
             }
             
             if let reactionContextNode = self.reactionContextNode {
-                let reactionContextY = environment.statusBarHeight
+                let reactionContextY = environment.fullStatusBarHeight
                 let size = availableSize
                 var reactionsAnchorRect = messageItemFrame
                 if !isMessageVisible {
@@ -1353,7 +1467,10 @@ final class ChatSendMessageContextScreenComponent: Component {
                     }
                 }
                 transition.setFrame(view: reactionContextNode.view, frame: CGRect(origin: CGPoint(x: 0.0, y: reactionContextY), size: CGSize(width: availableSize.width, height: availableSize.height - reactionContextY)))
-                reactionContextNode.updateLayout(size: size, insets: UIEdgeInsets(), anchorRect: reactionsAnchorRect, centerAligned: false, isCoveredByInput: false, isAnimatingOut: false, transition: transition.containedViewLayoutTransition)
+                // Beside iPhone Duo's side strip (the side insets differ) the effects panel keeps clear of the strip and
+                // its status corner, as the context menu's reactions do; equal insets keep the old full-width clamp.
+                let reactionsSideInsets: (left: CGFloat, right: CGFloat) = environment.safeInsets.left != environment.safeInsets.right ? (environment.safeInsets.left, environment.safeInsets.right) : (0.0, 0.0)
+                reactionContextNode.updateLayout(size: size, insets: UIEdgeInsets(top: 0.0, left: reactionsSideInsets.left, bottom: 0.0, right: reactionsSideInsets.right), anchorRect: reactionsAnchorRect, centerAligned: false, isCoveredByInput: false, isAnimatingOut: false, transition: transition.containedViewLayoutTransition)
                 reactionContextNode.updateIsIntersectingContent(isIntersectingContent: isIntersectingContent, transition: transition.containedViewLayoutTransition)
                 if self.presentationAnimationState.key == .animatedIn && previousAnimationState.key == .initial {
                     reactionContextNode.animateIn(from: reactionsAnchorRect)
@@ -1493,6 +1610,7 @@ public class ChatSendMessageContextScreen: ViewControllerComponentContainer, Cha
     }
     
     public init(
+        sgTranslationContext: (outgoingMessageTranslateToLang: String?, translate: (() -> Void)?, changeTranslationLanguage: (() -> ())?) = (outgoingMessageTranslateToLang: nil, translate: nil, changeTranslationLanguage: nil),
         initialData: InitialData,
         context: AccountContext,
         updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?,
@@ -1519,6 +1637,7 @@ public class ChatSendMessageContextScreen: ViewControllerComponentContainer, Cha
         super.init(
             context: context,
             component: ChatSendMessageContextScreenComponent(
+                sgTranslationContext: sgTranslationContext,
                 initialData: initialData,
                 context: context,
                 updatedPresentationData: updatedPresentationData,

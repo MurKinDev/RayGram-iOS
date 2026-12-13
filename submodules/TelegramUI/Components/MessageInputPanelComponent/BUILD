@@ -1,5 +1,11 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 
+sgDeps = [
+    "//Raygram/RGSimpleSettings:RGSimpleSettings",
+    "//Raygram/RGInputToolbar:RGInputToolbar"
+]
+
+
 swift_library(
     name = "MessageInputPanelComponent",
     module_name = "MessageInputPanelComponent",
@@ -9,9 +15,8 @@ swift_library(
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgDeps + [
         "//submodules/Display",
-        "//submodules/LottieSettings:LottieSettings",
         "//submodules/ComponentFlow",
         "//submodules/AppBundle",
         "//submodules/TelegramCore",
@@ -44,6 +49,8 @@ swift_library(
         "//submodules/TelegramUI/Components/PlainButtonComponent",
         "//submodules/TelegramUI/Components/GlassBackgroundComponent",
         "//submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode",
+        # RAY: formatting toolbar point (W2-5)
+        "//submodules/TelegramUI/Components/Chat/ChatTextInputActionButtonsNode",
         "//submodules/TelegramUI/Components/Stories/LiveChat/StoryLiveChatMessageComponent",
     ],
     visibility = [

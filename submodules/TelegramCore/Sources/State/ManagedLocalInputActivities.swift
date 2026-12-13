@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 import MtProtoKit
 
 
@@ -147,6 +147,8 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
             if peerId == accountPeerId {
                 return .complete()
             }
+            // RAY: features may keep "typing" from being sent (RGPresenceHooks.sendTyping)
+            if !rgShouldSendTyping(peer: peer, threadId: threadId, activity: activity, accountPeerId: accountPeerId) { return .complete() }
             if let channel = peer as? TelegramChannel, case .broadcast = channel.info {
                 if let activity = activity {
                     switch activity {
@@ -173,9 +175,6 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
                 } else {
                     return .complete()
                 }
-            }
-            if RayGramSettings.isGhostTyping(for: peerId) {
-                return .complete()
             }
             
             if let inputPeer = apiInputPeer(peer) {

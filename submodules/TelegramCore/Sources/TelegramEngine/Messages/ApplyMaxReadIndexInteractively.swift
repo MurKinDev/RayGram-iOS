@@ -1,6 +1,6 @@
 import Foundation
 import Postbox
-import TelegramApi
+internal import TelegramApi
 import SwiftSignalKit
 
 
@@ -34,6 +34,10 @@ func _internal_applyMaxReadMessageIdInteractively(postbox: Postbox, stateManager
         guard messageId.peerId.namespace != Namespaces.Peer.SecretChat else {
             return false
         }
+        // A channel the account is not a member of has no read state to apply to.
+        guard peerKeepsReadState(transaction.getPeer(messageId.peerId)) else {
+            return false
+        }
         let index = transaction.getMessage(messageId)?.index ?? MessageIndex(id: messageId, timestamp: 0)
         _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: stateManager, index: index)
         return true
@@ -41,11 +45,30 @@ func _internal_applyMaxReadMessageIdInteractively(postbox: Postbox, stateManager
 }
 
 func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateManager: AccountStateManager, index: MessageIndex) {
+    // A channel the account is not a member of has no read state on the server
+    // (NonMemberChannelReadState.swift): nothing moves locally and no push is queued.
+    guard peerKeepsReadState(transaction.getPeer(index.id.peerId)) else {
+        return
+    }
     let messageIds = transaction.applyInteractiveReadMaxIndex(index)
     
     if let peer = transaction.getPeer(index.id.peerId), peer.isForumOrMonoForum {
         if let combinedPeerReadState = transaction.getCombinedPeerReadState(peer.id), combinedPeerReadState.count == 0 {
+            // Each topic is read only as far as the chat's read goes, which is what the chat's push sends: a topic whose
+            // top is above it keeps what is unread there (M6's forum-topic read fixes: a read up to 17 marked a topic
+            // read up to its top 18, which the server never had).
+            let chatReadId: Int32?
+            if let state = combinedPeerReadState.states.first(where: { $0.0 == Namespaces.Message.Cloud })?.1, case let .idBased(maxIncomingReadId, _, _, _, _) = state {
+                chatReadId = maxIncomingReadId
+            } else if index.id.namespace == Namespaces.Message.Cloud {
+                chatReadId = index.id.id
+            } else {
+                chatReadId = nil
+            }
             for item in transaction.getMessageHistoryThreadIndex(peerId: peer.id, limit: 100) {
+                guard let chatReadId else {
+                    break
+                }
                 guard var data = transaction.getMessageHistoryThreadInfo(peerId: index.id.peerId, threadId: item.threadId)?.data.get(MessageHistoryThreadData.self) else {
                     continue
                 }
@@ -53,10 +76,31 @@ func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateMan
                     continue
                 }
                 if data.incomingUnreadCount != 0 {
-                    data.incomingUnreadCount = 0
-                    data.isMarkedUnread = false
-                    data.maxIncomingReadId = max(messageIndex.id.id, data.maxIncomingReadId)
-                    data.maxKnownMessageId = max(data.maxKnownMessageId, messageIndex.id.id)
+                    if chatReadId >= messageIndex.id.id {
+                        data.incomingUnreadCount = 0
+                        data.isMarkedUnread = false
+                        data.maxIncomingReadId = max(messageIndex.id.id, data.maxIncomingReadId)
+                        data.maxKnownMessageId = max(data.maxKnownMessageId, messageIndex.id.id)
+                    } else if chatReadId > data.maxIncomingReadId {
+                        // Read up to the topic's last stored message at or below the chat's read (the server reads a topic
+                        // up to its last message there), its count lowered by the topic's messages read (as a thread's
+                        // read update does). Left when the read's message is not stored (nothing to bound the topic's
+                        // messages by) or the topic has none above its read.
+                        let readMessageId = MessageId(peerId: index.id.peerId, namespace: Namespaces.Message.Cloud, id: chatReadId)
+                        guard let toIndex = transaction.getMessage(readMessageId)?.index ?? (index.id == readMessageId ? index : nil) else {
+                            continue
+                        }
+                        guard let lastRead = transaction.getMessagesWithThreadId(peerId: index.id.peerId, namespace: Namespaces.Message.Cloud, threadId: item.threadId, from: toIndex, includeFrom: true, to: MessageIndex.lowerBound(peerId: index.id.peerId, namespace: Namespaces.Message.Cloud), limit: 1).first, lastRead.id.id > data.maxIncomingReadId, lastRead.id.id <= chatReadId else {
+                            continue
+                        }
+                        if let count = transaction.getThreadMessageCount(peerId: index.id.peerId, threadId: item.threadId, namespace: Namespaces.Message.Cloud, fromIdExclusive: data.maxIncomingReadId, toIndex: lastRead.index) {
+                            data.incomingUnreadCount = max(0, data.incomingUnreadCount - Int32(count))
+                        }
+                        data.isMarkedUnread = false
+                        data.maxIncomingReadId = lastRead.id.id
+                    } else {
+                        continue
+                    }
                     
                     if let entry = StoredMessageHistoryThreadInfo(data) {
                         transaction.setMessageHistoryThreadInfo(peerId: index.id.peerId, threadId: item.threadId, info: entry)
@@ -72,7 +116,7 @@ func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateMan
             if let message = transaction.getMessage(id) {
                 for attribute in message.attributes {
                     if let attribute = attribute as? AutoremoveTimeoutMessageAttribute {
-                        if (attribute.countdownBeginTime == nil || attribute.countdownBeginTime == 0) && !message.containsSecretMedia {
+                        if (attribute.countdownBeginTime == nil || attribute.countdownBeginTime == 0) && !message.rgRawContainsSecretMedia { // RAY: raw — media shown as ordinary (RGRestrictionHooks.secretMediaDisplay) must not start its timer on read
                             transaction.updateMessage(message.id, update: { currentMessage in
                                 var storeForwardInfo: StoreMessageForwardInfo?
                                 if let forwardInfo = currentMessage.forwardInfo {
@@ -140,7 +184,7 @@ func applySecretOutgoingMessageReadActions(transaction: Transaction, id: Message
         if message.flags.intersection([.Unsent, .Sending, .Failed]).isEmpty {
             for attribute in message.attributes {
                 if let attribute = attribute as? AutoremoveTimeoutMessageAttribute {
-                    if (attribute.countdownBeginTime == nil || attribute.countdownBeginTime == 0) && !message.containsSecretMedia {
+                    if (attribute.countdownBeginTime == nil || attribute.countdownBeginTime == 0) && !message.rgRawContainsSecretMedia { // RAY: raw — media shown as ordinary (RGRestrictionHooks.secretMediaDisplay) must not start its timer on read
                         transaction.updateMessage(message.id, update: { currentMessage in
                             var storeForwardInfo: StoreMessageForwardInfo?
                             if let forwardInfo = currentMessage.forwardInfo {
@@ -208,14 +252,11 @@ func _internal_toggleForumThreadUnreadMarkInteractively(transaction: Transaction
                 transaction.setMessageHistoryThreadInfo(peerId: peerId, threadId: threadId, info: entry)
             }
             
-            if peer.isForum {
-                if let inputPeer = apiInputPeer(peer) {
-                    let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id)).start()
-                }
-            } else if peer.isMonoForum {
-                if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
-                    let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
-                }
+            // RAY: features may keep a topic read on the device (RGPresenceHooks.sendReadReceipt)
+            if !rgShouldSendThreadReadReceipt(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id) { return }
+            // Kept until the server has it (R-6): it was sent once and forgotten.
+            if peer.isForum || peer.isMonoForum {
+                addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id)
             }
         }
     }
@@ -244,14 +285,11 @@ func _internal_markForumThreadAsReadInteractively(transaction: Transaction, netw
             transaction.setMessageHistoryThreadInfo(peerId: peerId, threadId: threadId, info: entry)
         }
         
-        if peer.isForum {
-            if let inputPeer = apiInputPeer(peer) {
-                let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id)).start()
-            }
-        } else if peer.isMonoForum {
-            if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
-                let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
-            }
+        // RAY: features may keep a topic read on the device (RGPresenceHooks.sendReadReceipt)
+        if !rgShouldSendThreadReadReceipt(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id) { return }
+        // Kept until the server has it (R-6): it was sent once and forgotten.
+        if peer.isForum || peer.isMonoForum {
+            addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id)
         }
     }
 }
@@ -286,14 +324,11 @@ func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, netwo
                     transaction.setMessageHistoryThreadInfo(peerId: peerId, threadId: item.threadId, info: entry)
                 }
                 
-                if peer.isForum {
-                    if let inputPeer = apiInputPeer(peer) {
-                        let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: item.threadId), readMaxId: messageIndex.id.id)).start()
-                    }
-                } else if peer.isMonoForum {
-                    if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(item.threadId)).flatMap(apiInputPeer) {
-                        let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
-                    }
+                // RAY: features may keep a topic read on the device (RGPresenceHooks.sendReadReceipt)
+                if !rgShouldSendThreadReadReceipt(transaction: transaction, peerId: peerId, threadId: item.threadId, maxId: messageIndex.id.id) { continue }
+                // Kept until the server has it (R-6): it was sent once and forgotten.
+                if peer.isForum || peer.isMonoForum {
+                    addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: item.threadId, maxId: messageIndex.id.id)
                 }
             }
         }
@@ -314,21 +349,9 @@ func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, netwo
             }
         }
         
-        if !hasUnread && peerId.namespace == Namespaces.Peer.SecretChat {
-            let unseenSummary = transaction.getMessageTagSummary(peerId: peerId, threadId: nil, tagMask: .unseenPersonalMessage, namespace: Namespaces.Message.Cloud, customTag: nil)
-            let actionSummary = transaction.getPendingMessageActionsSummary(peerId: peerId, type: PendingMessageActionType.consumeUnseenPersonalMessage, namespace: Namespaces.Message.Cloud)
-            if (unseenSummary?.count ?? 0) - (actionSummary ?? 0) > 0 {
-                hasUnread = true
-            }
-        }
-        
-        if hasUnread {
+if hasUnread {
             if setToValue == nil || !(setToValue!) {
-                if let index = transaction.getTopPeerMessageIndex(peerId: peerId) {
-                    let _ = transaction.applyInteractiveReadMaxIndex(index)
-                } else {
-                    transaction.applyMarkUnread(peerId: peerId, namespace: principalNamespace, value: false, interactive: true)
-                }
+                _internal_readPeerHistoryToTopInteractively(transaction: transaction, peer: peer, principalNamespace: principalNamespace)
                 viewTracker.updateMarkAllMentionsSeen(peerId: peerId, threadId: nil)
             }
         } else {
@@ -337,6 +360,37 @@ func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, netwo
             }
         }
     }
+}
+
+/// Marks a whole chat read from the chat list (the swipe, "Mark as Read", reading a folder), up to the server's newest
+/// message: the newest stored message, or the dialog's `top_message` when this device never stored that one. The read
+/// state remembers the latter as `maxKnownId` (every dialog fetch, channel difference and validation writes it there),
+/// and the count it holds includes that message.
+///
+/// Reading only up to the newest stored message left such a message unread on the server, which then answered with
+/// it still unread (the push's `updateReadChannelInbox` with `still_unread_count`, or the validation that follows,
+/// since the local count no longer matched), so the chat returned to the list unread a moment after it left.
+func _internal_readPeerHistoryToTopInteractively(transaction: Transaction, peer: Peer, principalNamespace: MessageId.Namespace) {
+    guard let topIndex = transaction.getTopPeerMessageIndex(peerId: peer.id) else {
+        transaction.applyMarkUnread(peerId: peer.id, namespace: principalNamespace, value: false, interactive: true)
+        return
+    }
+    var readIndex = topIndex
+    // A channel the account is not a member of holds `nonMemberChannelReadState`, whose `maxKnownId` means
+    // "everything", not a message.
+    if principalNamespace == Namespaces.Message.Cloud, peerKeepsReadState(peer), let states = transaction.getPeerReadStates(peer.id) {
+        for (namespace, state) in states where namespace == Namespaces.Message.Cloud {
+            if case let .idBased(maxIncomingReadId, _, maxKnownId, _, _) = state, maxKnownId < Int32.max - 1 {
+                // Never below the current mark: a read lower than it would move the mark back.
+                let serverTopId = max(maxKnownId, maxIncomingReadId)
+                let topStoredId = transaction.getTopPeerMessageIndex(peerId: peer.id, namespace: Namespaces.Message.Cloud)?.id.id ?? 0
+                if serverTopId > topStoredId {
+                    readIndex = MessageIndex(id: MessageId(peerId: peer.id, namespace: Namespaces.Message.Cloud, id: serverTopId), timestamp: topIndex.timestamp)
+                }
+            }
+        }
+    }
+    let _ = transaction.applyInteractiveReadMaxIndex(readIndex)
 }
 
 public func clearPeerUnseenPersonalMessagesInteractively(account: Account, peerId: PeerId, threadId: Int64?) -> Signal<Never, NoError> {

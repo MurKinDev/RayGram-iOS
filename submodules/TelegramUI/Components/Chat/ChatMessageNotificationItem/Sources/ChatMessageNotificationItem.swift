@@ -18,6 +18,7 @@ import InvisibleInkDustNode
 import TextNodeWithEntities
 import AnimationCache
 import MultiAnimationRenderer
+import RGFeaturesShared // RAY: RayGram message settings (W2-3)
 
 public final class ChatMessageNotificationItem: NotificationItem {
     public let context: AccountContext
@@ -215,7 +216,7 @@ final class ChatMessageNotificationItemNode: NotificationItemNode {
                     break
                 }
             }
-            if message.containsSecretMedia {
+            if message.hidesMediaInNotifications {
                 imageDimensions = nil
             }
             let (textString, _, isText) = descriptionStringForMessage(contentSettings: item.context.currentContentSettings.with { $0 }, message: EngineMessage(message), strings: item.strings, nameDisplayOrder: item.nameDisplayOrder, dateTimeFormat: item.dateTimeFormat, accountPeerId: item.context.account.peerId)
@@ -223,7 +224,7 @@ final class ChatMessageNotificationItemNode: NotificationItemNode {
                 messageText = message.text
                 messageEntities = message.textEntitiesAttribute?.entities.filter { entity in
                     if case .Spoiler = entity.type {
-                        return true
+                        return !RGMessagesPolicy.revealsSpoilers // RAY: anti-spoiler (login codes below stay hidden)
                     } else if case .CustomEmoji = entity.type {
                         return true
                     } else {

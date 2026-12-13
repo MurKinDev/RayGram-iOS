@@ -1,3 +1,7 @@
+// MARK: Swiftgram
+import RGInputToolbar
+//
+
 import Foundation
 import UIKit
 import Display
@@ -173,6 +177,10 @@ public final class TextFieldComponent: Component {
     public let present: (ViewController) -> Void
     public let paste: (PasteData) -> Void
     public let returnKeyAction: (() -> Void)?
+    /// For a field whose Return types a new line: what a hardware ⌘Return does (ignored while `returnKeyAction` is set).
+    /// Setting it also makes a plain hardware Return type a new line, which the text view's Return key command would
+    /// otherwise swallow.
+    public let commandReturnKeyAction: (() -> Void)?
     public let backspaceKeyAction: (() -> Void)?
     
     public init(
@@ -206,6 +214,7 @@ public final class TextFieldComponent: Component {
         present: @escaping (ViewController) -> Void,
         paste: @escaping (PasteData) -> Void,
         returnKeyAction: (() -> Void)? = nil,
+        commandReturnKeyAction: (() -> Void)? = nil,
         backspaceKeyAction: (() -> Void)? = nil
     ) {
         self.context = context
@@ -236,6 +245,7 @@ public final class TextFieldComponent: Component {
         self.present = present
         self.paste = paste
         self.returnKeyAction = returnKeyAction
+        self.commandReturnKeyAction = commandReturnKeyAction
         self.backspaceKeyAction = backspaceKeyAction
         self.autocapitalizationType = autocapitalizationType
         self.autocorrectionType = autocorrectionType
@@ -311,6 +321,9 @@ public final class TextFieldComponent: Component {
         if lhs.returnKeyType != rhs.returnKeyType {
             return false
         }
+        if (lhs.commandReturnKeyAction == nil) != (rhs.commandReturnKeyAction == nil) {
+            return false
+        }
         if lhs.keyboardType != rhs.keyboardType {
             return false
         }
@@ -360,7 +373,6 @@ public final class TextFieldComponent: Component {
         public var inputTextView: UITextView {
             return self.textView
         }
-        
         private var component: TextFieldComponent?
         private weak var state: EmptyComponentState?
         private var isUpdating: Bool = false
@@ -440,6 +452,7 @@ public final class TextFieldComponent: Component {
                     )
                 }
             }
+            
         }
         
         required init?(coder: NSCoder) {
@@ -581,13 +594,14 @@ public final class TextFieldComponent: Component {
                     }
                     let aspectRatio = min(image.size.width, image.size.height) / maxSide
                     if isMemoji || (imageHasTransparency(image) && aspectRatio > 0.2) {
-                        component.paste(.sticker(image: image, isMemoji: isMemoji))
+                        component.paste(.sticker(image: image.fixedOrientation(), isMemoji: isMemoji))
                         return false
                     }
                 }
                 
                 if !images.isEmpty {
-                    component.paste(.images(images))
+                    // Upright pixels for the media editor, which reads `cgImage` (bugs.telegram.org c/67904).
+                    component.paste(.images(images.map { $0.fixedOrientation() }))
                     return false
                 }
             }
@@ -628,6 +642,14 @@ public final class TextFieldComponent: Component {
             }
             if let returnKeyAction = component.returnKeyAction {
                 returnKeyAction()
+                return false
+            }
+            if let commandReturnKeyAction = component.commandReturnKeyAction {
+                if modifierFlags.contains(.command) {
+                    commandReturnKeyAction()
+                } else {
+                    self.textView.insertText("\n")
+                }
                 return false
             }
             return true
@@ -896,6 +918,14 @@ public final class TextFieldComponent: Component {
         }
         
         private var currentSpeechHolder: SpeechSynthesizerHolder?
+        /// VoiceOver label of the text view for a host that draws its own placeholder (the component's own
+        /// placeholder, when set, labels the field itself).
+        public func setAccessibilityFieldLabel(_ label: String?) {
+            if self.textView.accessibilityLabel != label {
+                self.textView.accessibilityLabel = label
+            }
+        }
+        
         @objc public func _accessibilitySpeak(_ sender: Any) {
             let selectionRange = self.inputState.selectionRange
             let text = self.inputState.inputText.attributedSubstring(from: NSRange(location: selectionRange.startIndex, length: selectionRange.count))
@@ -1625,7 +1655,13 @@ public final class TextFieldComponent: Component {
                 if let placeholderView = placeholder.view {
                     if placeholderView.superview == nil {
                         placeholderView.isUserInteractionEnabled = false
+                        // VoiceOver: the field is labelled by its placeholder; the placeholder text is not read again.
+                        placeholderView.isAccessibilityElement = false
+                        placeholderView.accessibilityElementsHidden = true
                         self.textView.insertSubview(placeholderView, at: 0)
+                    }
+                    if self.textView.accessibilityLabel != placeholderValue.string {
+                        self.textView.accessibilityLabel = placeholderValue.string
                     }
                     placeholderTransition.setPosition(view: placeholderView, position: placeholderFrame.center)
                     placeholderView.bounds = CGRect(origin: CGPoint(), size: placeholderFrame.size)
@@ -1915,5 +1951,180 @@ extension TextFieldComponent.InputState {
         } else {
             return self
         }
+    }
+}
+
+
+extension TextFieldComponent.View {
+    
+    // MARK: Swiftgram
+    public func sgToolbarAction(_ action: SGInputToolbarAction) {
+        switch action {
+            case .quote:
+                self.sgToggleToolbarAttribute(key: ChatTextInputAttributes.block, value: ChatTextInputTextQuoteAttribute(kind: .quote, isCollapsed: false))
+            case .spoiler:
+                self.sgToggleToolbarAttribute(key: ChatTextInputAttributes.spoiler)
+            case .bold:
+                self.sgToggleToolbarAttribute(key: ChatTextInputAttributes.bold)
+            case .italic:
+                self.sgToggleToolbarAttribute(key: ChatTextInputAttributes.italic)
+            case .date:
+                break
+            case .monospace:
+                self.sgToggleToolbarAttribute(key: ChatTextInputAttributes.monospace)
+            case .link:
+                self.sgSelectLastWordIfIdle()
+                self.openLinkEditing()
+            case .underline:
+                self.sgToggleToolbarAttribute(key: ChatTextInputAttributes.underline)
+            case .strikethrough:
+                self.sgToggleToolbarAttribute(key: ChatTextInputAttributes.strikethrough)
+            case .code:
+                self.sgToggleToolbarAttribute(key: ChatTextInputAttributes.block, value: ChatTextInputTextQuoteAttribute(kind: .code(language: nil), isCollapsed: false))
+            case .newLine:
+                self.sgSetNewLine()
+            case .clearFormatting:
+                self.updateInputState { current in
+                    return current.clearFormattingAttributes()
+                }
+        }
+    }
+
+    private func sgToggleToolbarAttribute(key: NSAttributedString.Key, value: Any? = nil) {
+        self.updateInputState { current in
+            return Self.sgInputStateSelectingLastWordIfIdle(current).addFormattingAttribute(attribute: key, value: value)
+        }
+    }
+    
+    func sgSelectLastWordIfIdle() {
+        self.updateInputState { current in
+            return Self.sgInputStateSelectingLastWordIfIdle(current)
+        }
+    }
+
+    private static func sgInputStateSelectingLastWordIfIdle(_ current: TextFieldComponent.InputState) -> TextFieldComponent.InputState {
+        // Keep an existing selection; an empty field or a caret at the start needs no change.
+        let selectionRange = current.selectionRange
+        guard selectionRange.isEmpty, selectionRange.lowerBound > 0 else {
+            return current
+        }
+        // Use UTF-16 offsets to match the editor's selection range; reject an out-of-bounds caret.
+        let text = current.inputText.string as NSString
+        guard selectionRange.lowerBound <= text.length else {
+            return current
+        }
+        // Word boundaries remain whitespace/newlines, not punctuation or linguistic word boundaries.
+        let boundaries = CharacterSet.whitespacesAndNewlines
+        // Start at the caret, skipping whitespace backwards to the previous word's exclusive end.
+        var end = selectionRange.lowerBound
+        while end > 0, (boundaries as NSCharacterSet).characterIsMember(text.character(at: end - 1)) {
+            end -= 1
+        }
+        // Only whitespace before the caret: keep the current state.
+        guard end > 0 else {
+            return current
+        }
+        // Find the preceding boundary; a caret inside a word selects only the portion before it.
+        let boundary = text.rangeOfCharacter(from: boundaries, options: .backwards, range: NSRange(location: 0, length: end))
+        let start = boundary.location == NSNotFound ? 0 : NSMaxRange(boundary)
+        // Reuse the original attributed text; the caller commits selection and formatting together.
+        return TextFieldComponent.InputState(inputText: current.inputText, selectionRange: start ..< end)
+    }
+    //
+    
+    func sgSetNewLine() {
+        self.updateInputState { current in
+            let inputText = (current.inputText.mutableCopy() as? NSMutableAttributedString) ?? NSMutableAttributedString()
+            
+            // Check if there's selected text
+            let hasSelection = current.selectionRange.count > 0
+            
+            if hasSelection {
+                // Move selected text to new line
+                let selectedText = inputText.attributedSubstring(from: NSRange(current.selectionRange))
+                let newLineAttr = NSAttributedString(string: "\n")
+                
+                // Insert newline and selected text
+                inputText.replaceCharacters(in: NSRange(current.selectionRange), with: newLineAttr)
+                inputText.insert(selectedText, at: current.selectionRange.lowerBound + 1)
+                
+                // Update selection range to end of moved text
+                let newPosition = current.selectionRange.lowerBound + 1 + selectedText.length
+                return TextFieldComponent.InputState(inputText: inputText, selectionRange: newPosition ..< newPosition)
+            } else {
+                // Simple newline insertion at current position
+                let attributedString = NSAttributedString(string: "\n")
+                inputText.replaceCharacters(in: NSRange(current.selectionRange), with: attributedString)
+                
+                // Update cursor position
+                let newPosition = current.selectionRange.lowerBound + attributedString.length
+                return TextFieldComponent.InputState(inputText: inputText, selectionRange: newPosition ..< newPosition)
+            }
+        }
+    }
+}
+
+// RAY: the formatting toolbar (SG-F11, RGFormattingToolbar) formats like this field's own Format
+// menu — the same availability (a locked menu asks for Premium) and the same toggles; the toolbar
+// cannot reach them through the responder chain (`chatInputTextNodeTargetForAction` answers only
+// while the legacy format submenu is open).
+extension TextFieldComponent.View {
+    public var rgFormatMenuAvailability: TextFieldComponent.FormatMenuAvailability {
+        return self.component?.formatMenuAvailability ?? .none
+    }
+
+    public func rgPerformFormat(_ action: TextFieldComponent.FormatMenuAvailability.Action) {
+        guard let component = self.component else {
+            return
+        }
+        switch component.formatMenuAvailability {
+        case .none:
+            return
+        case .locked:
+            component.lockedFormatAction()
+            return
+        case let .available(actions):
+            if !actions.contains(action) {
+                return
+            }
+        }
+        switch action {
+        case .bold:
+            self.toggleAttribute(key: ChatTextInputAttributes.bold)
+        case .italic:
+            self.toggleAttribute(key: ChatTextInputAttributes.italic)
+        case .monospace:
+            self.toggleAttribute(key: ChatTextInputAttributes.monospace)
+        case .link:
+            self.openLinkEditing()
+        case .strikethrough:
+            self.toggleAttribute(key: ChatTextInputAttributes.strikethrough)
+        case .underline:
+            self.toggleAttribute(key: ChatTextInputAttributes.underline)
+        case .spoiler:
+            let animated = self.rgInputTextContains(ChatTextInputAttributes.spoiler)
+            self.toggleAttribute(key: ChatTextInputAttributes.spoiler)
+            self.updateSpoilersRevealed(animated: animated)
+        case .quote:
+            let animated = self.rgInputTextContains(ChatTextInputAttributes.block)
+            self.toggleAttribute(key: ChatTextInputAttributes.block, value: ChatTextInputTextQuoteAttribute(kind: .quote, isCollapsed: false))
+            self.updateSpoilersRevealed(animated: animated)
+        case .code:
+            let animated = self.rgInputTextContains(ChatTextInputAttributes.block)
+            self.toggleAttribute(key: ChatTextInputAttributes.block, value: ChatTextInputTextQuoteAttribute(kind: .code(language: nil), isCollapsed: false))
+            self.updateSpoilersRevealed(animated: animated)
+        }
+    }
+
+    private func rgInputTextContains(_ key: NSAttributedString.Key) -> Bool {
+        let attributedText = self.inputState.inputText
+        var found = false
+        attributedText.enumerateAttribute(key, in: NSMakeRange(0, attributedText.length), options: [], using: { value, _, stop in
+            if value != nil {
+                found = true
+                stop.pointee = true
+            }
+        })
+        return found
     }
 }

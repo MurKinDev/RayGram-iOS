@@ -1,6 +1,6 @@
 import Foundation
 import Postbox
-import TelegramApi
+internal import TelegramApi
 
 import EncryptionProvider
 
@@ -301,10 +301,14 @@ func processSecretChatIncomingDecryptedOperations(encryptionProvider: Encryption
                                                 }
                                             }
                                         }
-                                        _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: filteredMessageIds)
+                                        // RAY: features may keep messages the other side deleted (RGUpdateHooks.messagesWillBeDeleted)
+                                        _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: rgMessageIdsToDelete(filteredMessageIds, source: .secretChat, transaction: transaction, accountPeerId: nil))
                                     }
                                 case .clearHistory:
+                                    // RAY: features may keep a history the other side cleared (RGUpdateHooks.historyWillBeCleared)
+                                    if !rgKeepsClearedHistory(peerId: peerId, source: .secretChat, transaction: transaction) {
                                     _internal_clearHistory(transaction: transaction, mediaBox: mediaBox, peerId: peerId, threadId: nil, namespaces: .all)
+                                    } // RAY: end of the guard above
                                 case let .markMessagesContentAsConsumed(globallyUniqueIds):
                                     var messageIds: [MessageId] = []
                                     for id in globallyUniqueIds {
@@ -332,6 +336,8 @@ func processSecretChatIncomingDecryptedOperations(encryptionProvider: Encryption
                             for (resource, data) in resources {
                                 mediaBox.storeResourceData(resource.id, data: data)
                             }
+                            // RAY: features may observe messages being stored (local push notifications)
+                            rgMessagesWillBeStored(messages: [message], location: .Random, transaction: transaction, accountPeerId: nil)
                             let _ = transaction.addMessages([message], location: .Random)
                             addedMessages.append(message)
                         } else if contentParsingError {

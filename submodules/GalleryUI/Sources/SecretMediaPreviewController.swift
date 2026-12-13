@@ -139,7 +139,8 @@ private final class SecretMediaPreviewControllerNode: GalleryControllerNode {
     private func layoutTimeoutNode(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
         if let timeoutNode = self.timeoutNode {
             let diameter: CGFloat = 28.0
-            transition.updateFrame(node: timeoutNode, frame: CGRect(origin: CGPoint(x: layout.size.width - layout.safeInsets.right - diameter - 9.0, y: navigationBarHeight - 9.0 - diameter), size: CGSize(width: diameter, height: diameter)))
+            // In the bar's trailing place, clear of a status island beside the bar (iPhone Duo).
+            transition.updateFrame(node: timeoutNode, frame: CGRect(origin: CGPoint(x: layout.size.width - layout.safeInsets.right - layout.navigationBarTrailingButtonsInset - diameter - 9.0, y: navigationBarHeight - 9.0 - diameter), size: CGSize(width: diameter, height: diameter)))
         }
     }
 }
@@ -420,10 +421,9 @@ public final class SecretMediaPreviewController: ViewController {
         if self.screenCaptureEventsDisposable == nil {
             self.screenCaptureEventsDisposable = (screenCaptureEvents()
             |> deliverOnMainQueue).start(next: { [weak self] _ in
-                if RayGramSettings.antiScreenshot {
-                    return
-                }
                 if let strongSelf = self, strongSelf.traceVisibility() {
+                    // RAY: features may keep the screenshot from being reported («Обход скриншотов», «Не сжигать»; RGRestrictionHooks.reportMediaScreenshot)
+                    if !RGRestrictionHooks.shouldReportScreenshot(peerId: strongSelf.messageId.peerId, message: strongSelf.messageView?.message) { return }
                     if strongSelf.messageId.peerId.namespace == Namespaces.Peer.CloudUser {
                         let _ = enqueueMessages(account: strongSelf.context.account, peerId: strongSelf.messageId.peerId, messages: [.message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: TelegramMediaAction(action: TelegramMediaActionType.historyScreenshot)), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).start()
                     } else if strongSelf.messageId.peerId.namespace == Namespaces.Peer.SecretChat {
@@ -657,5 +657,19 @@ public final class SecretMediaPreviewController: ViewController {
     
     override public func dismiss(completion: (() -> Void)? = nil) {
         self.presentingViewController?.dismiss(animated: false, completion: completion)
+    }
+}
+
+extension SecretMediaPreviewController: KeyShortcutResponder {
+    /// Escape closes the viewer, the screen on top, never the screen under it.
+    public var keyShortcuts: [KeyShortcut] {
+        return [
+            KeyShortcut(
+                input: UIKeyCommand.inputEscape,
+                action: { [weak self] in
+                    self?.dismiss(forceAway: false)
+                }
+            )
+        ]
     }
 }

@@ -8,6 +8,7 @@ import MonotonicTime
 import AccountContext
 import TelegramPresentationData
 import PasscodeUI
+import RGFeaturesShared // RAY: Swiftgram-parity settings (W5-SG)
 import TelegramUIPreferences
 import ImageBlur
 import FastBlur
@@ -153,6 +154,9 @@ public final class AppLockContextImpl: AppLockContext {
             self.currentStateValue = LockState()
         }
         self.autolockTimeout.set(self.currentStateValue.autolockTimeout)
+        // RAY: optional lock on every cold start, in place before the first lock evaluation (RGPasscodeHooks.locksOnLaunch); persisted like `lock()`
+        if RGPasscodeHooks.shouldLockOnLaunch() && !self.currentStateValue.isManuallyLocked { self.currentStateValue.isManuallyLocked = true; let rgState = self.currentStateValue, rgPath = appLockStatePath(rootPath: rootPath)
+            self.syncQueue.async { if let data = try? JSONEncoder().encode(rgState) { let _ = try? data.write(to: URL(fileURLWithPath: rgPath), options: .atomic) } } }
         
         self.disposable = (combineLatest(queue: .mainQueue(),
             accountManager.accessChallengeData(),
@@ -335,7 +339,7 @@ public final class AppLockContextImpl: AppLockContext {
     private func updateTimestampRenewTimer(shouldRun: Bool) {
         if shouldRun {
             if self.timestampRenewTimer == nil {
-                let timestampRenewTimer = SwiftSignalKit.Timer(timeout: 5.0, repeat: true, completion: { [weak self] in
+                let timestampRenewTimer = SwiftSignalKit.Timer(timeout: RGExtrasPolicy.appLockActivityRenewInterval(autolockTimeout: self.currentStateValue.autolockTimeout), repeat: true, completion: { [weak self] in // RAY: 2.5 s with the 5-second auto-lock (RGExtrasPolicy)
                     guard let strongSelf = self else {
                         return
                     }

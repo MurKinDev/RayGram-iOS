@@ -1,5 +1,10 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 
+sgDeps = [
+    "//Raygram/RGSimpleSettings:RGSimpleSettings",
+    "//Raygram/RGInputToolbar:RGInputToolbar"
+]
+
 swift_library(
     name = "AttachmentTextInputPanelNode",
     module_name = "AttachmentTextInputPanelNode",
@@ -9,7 +14,10 @@ swift_library(
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgDeps + [
+        # RAY: RayGram hook points
+        "//Raygram/RGCore:RGCore",
+        "//Raygram/RGHooks:RGHooks",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/Display:Display",

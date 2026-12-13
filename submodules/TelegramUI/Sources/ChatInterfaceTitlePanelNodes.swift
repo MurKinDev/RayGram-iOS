@@ -7,6 +7,7 @@ import ChatControllerInteraction
 import ComponentFlow
 import ChatSideTopicsPanel
 import LegacyChatHeaderPanelComponent
+import RGAppearanceSettings // RAY: chat top bar options
 
 func titlePanelForChatPresentationInterfaceState(_ chatPresentationInterfaceState: ChatPresentationInterfaceState, context: AccountContext, currentPanel: ChatTitleAccessoryPanelNode?, controllerInteraction: ChatControllerInteraction?, interfaceInteraction: ChatPanelInterfaceInteraction?, force: Bool) -> ChatTitleAccessoryPanelNode? {
     if !force, case .standard(.embedded) = chatPresentationInterfaceState.mode {
@@ -86,8 +87,10 @@ func titlePanelForChatPresentationInterfaceState(_ chatPresentationInterfaceStat
             switch context {
                 case .pinnedMessage:
                     if case .pinnedMessages = chatPresentationInterfaceState.subject {
+                    } else if RGAppearanceSnapshot.current.hidePinnedMessages {
+                        // RAY: no pinned-message panel (appearance.chatTopBar.hidePinned); other panels still show
                     } else {
-                        if let pinnedMessage = chatPresentationInterfaceState.pinnedMessage, pinnedMessage.topMessageId != chatPresentationInterfaceState.interfaceState.messageActionsState.closedPinnedMessageId, !chatPresentationInterfaceState.pendingUnpinnedAllMessages {
+                        if chatPinnedPanelIsVisible(pinnedMessageTopId: chatPresentationInterfaceState.pinnedMessage?.topMessageId, skeletonId: chatPresentationInterfaceState.pinnedMessageSkeletonId, closedPinnedMessageId: chatPresentationInterfaceState.interfaceState.messageActionsState.closedPinnedMessageId, pendingUnpinnedAllMessages: chatPresentationInterfaceState.pendingUnpinnedAllMessages) {
                             selectedContext = context
                             break loop
                         }
@@ -291,7 +294,11 @@ func managingBotTitlePanelForChatPresentationInterfaceState(_ chatPresentationIn
     return panel
 }
 
-func headerTopicsPanelForChatPresentationInterfaceState(_ chatPresentationInterfaceState: ChatPresentationInterfaceState, context: AccountContext, controllerInteraction: ChatControllerInteraction?, interfaceInteraction: ChatPanelInterfaceInteraction?, force: Bool) -> AnyComponent<Empty>? {
+func headerTopicsPanelForChatPresentationInterfaceState(_ chatPresentationInterfaceState: ChatPresentationInterfaceState, context: AccountContext, controllerInteraction: ChatControllerInteraction?, interfaceInteraction: ChatPanelInterfaceInteraction?, force: Bool, sideListActive: Bool) -> AnyComponent<Empty>? {
+    // The side list replaces the strip.
+    if sideListActive {
+        return nil
+    }
     guard let peerId = chatPresentationInterfaceState.chatLocation.peerId else {
         return nil
     }
@@ -409,7 +416,11 @@ func headerTopicsPanelForChatPresentationInterfaceState(_ chatPresentationInterf
     return nil
 }
 
-func floatingTopicsPanelForChatPresentationInterfaceState(_ chatPresentationInterfaceState: ChatPresentationInterfaceState, context: AccountContext, controllerInteraction: ChatControllerInteraction?, interfaceInteraction: ChatPanelInterfaceInteraction?, force: Bool) -> ChatFloatingTopicsPanel? {
+func floatingTopicsPanelForChatPresentationInterfaceState(_ chatPresentationInterfaceState: ChatPresentationInterfaceState, context: AccountContext, controllerInteraction: ChatControllerInteraction?, interfaceInteraction: ChatPanelInterfaceInteraction?, force: Bool, sideListActive: Bool) -> ChatFloatingTopicsPanel? {
+    // The side list replaces the strip.
+    if sideListActive {
+        return nil
+    }
     guard let peerId = chatPresentationInterfaceState.chatLocation.peerId else {
         return nil
     }

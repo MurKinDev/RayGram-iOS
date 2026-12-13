@@ -1,0 +1,18 @@
+// ==RayGramPlugin==
+// @id org.raygram.examples.expand-greeting
+// @name Expand Greeting
+// @version 1.0.0
+// @description Replace the exact draft /hello with a configurable greeting.
+// @permissions composer
+// ==/RayGramPlugin==
+
+definePlugin({
+    createSettings() {
+        return [rg.ui.settings.Input({ key: 'greeting', text: 'Greeting', default: 'Hello!' })];
+    },
+    onWillSendText(draft) {
+        if (draft.text === '/hello') {
+            return { text: rg.settings.get('greeting', 'Hello!'), entities: [] };
+        }
+    }
+});

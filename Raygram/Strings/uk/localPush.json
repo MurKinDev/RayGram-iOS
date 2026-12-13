@@ -1,0 +1,16 @@
+{
+  "localPush.menu.title": "Фонові повідомлення",
+  "localPush.menu.subtitle": "Показує повідомлення, поки застосунок згорнуто (сидлоад, без APNs). З'єднання тримається тихим аудіопотоком — підвищене споживання батареї.",
+  "localPush.media.photo": "Фотографія",
+  "localPush.media.voice": "Голосове повідомлення",
+  "localPush.media.roundVideo": "Відеоповідомлення",
+  "localPush.media.sticker": "Стікер",
+  "localPush.media.video": "Відео",
+  "localPush.media.audio": "Аудіофайл",
+  "localPush.media.file": "Файл",
+  "localPush.media.location": "Геопозиція",
+  "localPush.media.contact": "Контакт",
+  "localPush.media.poll": "Опитування",
+  "localPush.menu.statusReady": "Готово",
+  "localPush.menu.statusNoPermission": "Сповіщення вимкнено в налаштуваннях iOS"
+}

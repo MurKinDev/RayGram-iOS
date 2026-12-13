@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 import MtProtoKit
 
 private enum EphemeralDeleteMessageRequest {
@@ -108,8 +108,17 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
         }
     }
     
+    // A sending copy kept for its Cloud id (`DeferredCloudIds.swift`) is the server's message by that id: the Cloud id is
+    // deleted with it, on the server and here, so an answer still carrying it does not bring it back.
+    for id in messageIds.map(\.messageId) {
+        let referenceId = sentMessageReferenceId(transaction: transaction, messageId: id)
+        if referenceId != id && !messageIds.contains(where: { $0.messageId == referenceId }) {
+            messageIds.append(MessageAndThreadId(messageId: referenceId, threadId: nil))
+        }
+    }
+
     var uniqueIds: [Int64: PeerId] = [:]
-    
+
     for (peerAndThreadId, peerMessageIds) in messagesIdsGroupedByPeerId(messageIds) {
         let peerId = peerAndThreadId.peerId
         let threadId = peerAndThreadId.threadId
@@ -117,7 +126,7 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
             if id.namespace == Namespaces.Message.EphemeralLocal || Namespaces.Message.allWelcomeMessages.contains(id.namespace) {
                 continue
             }
-            if let message = transaction.getMessage(id), !message.isDeleted {
+            if let message = transaction.getMessage(id) {
                 for attribute in message.attributes {
                     if let attribute = attribute as? OutgoingMessageInfoAttribute {
                         uniqueIds[attribute.uniqueId] = peerId
@@ -129,9 +138,6 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
         if peerId.namespace == Namespaces.Peer.CloudChannel || peerId.namespace == Namespaces.Peer.CloudGroup || peerId.namespace == Namespaces.Peer.CloudUser {
             let remoteMessageIds = peerMessageIds.filter { id in
                 if id.namespace == Namespaces.Message.Local || id.namespace == Namespaces.Message.ScheduledLocal || id.namespace == Namespaces.Message.QuickReplyLocal || id.namespace == Namespaces.Message.EphemeralLocal || Namespaces.Message.allWelcomeMessages.contains(id.namespace) {
-                    return false
-                }
-                if let message = transaction.getMessage(id), message.isDeleted {
                     return false
                 }
                 return true
@@ -154,9 +160,7 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
                     var globallyUniqueIds: [Int64] = []
                     for messageId in peerMessageIds {
                         if let message = transaction.getMessage(messageId), let globallyUniqueId = message.globallyUniqueId {
-                            if !message.isDeleted {
-                                globallyUniqueIds.append(globallyUniqueId)
-                            }
+                            globallyUniqueIds.append(globallyUniqueId)
                         }
                     }
                     let updatedState = addSecretChatOutgoingOperation(transaction: transaction, peerId: peerId, operation: SecretChatOutgoingOperationContents.deleteMessages(layer: layer, actionGloballyUniqueId: Int64.random(in: Int64.min ... Int64.max), globallyUniqueIds: globallyUniqueIds), state: state)
@@ -167,7 +171,8 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
             }
         }
     }
-    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: messageIds.map(\.messageId))
+    // RAY: features may keep the user's own messages deleted for everyone (RGUpdateHooks.messagesWillBeDeleted)
+    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: type == .forEveryone ? rgMessageIdsToDelete(messageIds.map(\.messageId), source: .localForEveryone, transaction: transaction, accountPeerId: stateManager?.accountPeerId) : messageIds.map(\.messageId))
     
     stateManager?.notifyDeletedMessages(messageIds: messageIds.map(\.messageId))
     
@@ -222,6 +227,17 @@ func _internal_clearHistoryInteractively(postbox: Postbox, peerId: PeerId, threa
                 }
             
                 _internal_clearHistory(transaction: transaction, mediaBox: postbox.mediaBox, peerId: peerId, threadId: threadId, namespaces: .not(Namespaces.Message.allNonRegular))
+                if threadId == nil, let topIndex = topIndex, topIndex.id.id >= 1 {
+                    // The whole cleared range is recorded as recently deleted, as `removeMessagesInRange` records one
+                    // (the owner's ruling on M6b's P2): the clear removes only what is stored, and a fill in flight
+                    // can bring older messages never stored here, which must not be written under the cleared top.
+                    // Nothing is left in the range to remove.
+                    transaction.deleteMessagesInRange(peerId: peerId, namespace: Namespaces.Message.Cloud, minId: 1, maxId: topIndex.id.id, forEachMedia: nil)
+                    // Nothing up to the cleared top is missing now: the anchor rises to it, so the cleared placeholder
+                    // stored there, or the chat's next store above it, holes nothing below over the cleared history (an
+                    // anchor below the account's own message, renamed in place, did).
+                    raiseHistoryAnchor(transaction: transaction, peerId: peerId, to: topIndex.id.id)
+                }
                 if let cachedData = transaction.getPeerCachedData(peerId: peerId) as? CachedChannelData, let migrationReference = cachedData.migrationReference {
                     cloudChatAddClearHistoryOperation(transaction: transaction, peerId: migrationReference.maxMessageId.peerId, threadId: threadId, explicitTopMessageId: MessageId(peerId: migrationReference.maxMessageId.peerId, namespace: migrationReference.maxMessageId.namespace, id: migrationReference.maxMessageId.id + 1), minTimestamp: nil, maxTimestamp: nil, type: CloudChatClearHistoryType(type))
                     _internal_clearHistory(transaction: transaction, mediaBox: postbox.mediaBox, peerId: migrationReference.maxMessageId.peerId, threadId: threadId, namespaces: .all)

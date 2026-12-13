@@ -1,7 +1,9 @@
+import RGSimpleSettings
 import Foundation
 import TelegramCore
 import TelegramPresentationData
 import TelegramUIPreferences
+import RGAppearanceSettings // RAY: appearance snapshot
 
 public func stringForEntityFormattedDate(timestamp: Int32, format: MessageTextEntityType.DateTimeFormat, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat) -> String {
     switch format {
@@ -139,8 +141,11 @@ public func stringForMessageTimestamp(timestamp: Int32, dateTimeFormat: Presenta
     } else {
         gmtime_r(&t, &timeinfo)
     }
-    
-    return stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: (withSeconds || RayGramSettings.showSeconds) ? timeinfo.tm_sec : nil, dateTimeFormat: dateTimeFormat)
+    var withSeconds = withSeconds
+    // RAY: seconds in message times (appearance.messages.secondsInTime)
+    if RGAppearanceSnapshot.current.secondsInTime { withSeconds = true }
+
+    return stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, seconds: withSeconds ? timeinfo.tm_sec : nil, dateTimeFormat: dateTimeFormat)
 }
 
 public func stringForShortDate(timestamp: Int32, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, withTime: Bool = true) -> String {

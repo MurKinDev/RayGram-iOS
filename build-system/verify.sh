@@ -6,11 +6,10 @@ export DEVELOPMENT_CODE_SIGN_IDENTITY="iPhone Distribution: Digital Fortress LLC
 export DISTRIBUTION_CODE_SIGN_IDENTITY="iPhone Distribution: Digital Fortress LLC (C67CF9S4VU)"
 export DEVELOPMENT_TEAM="C67CF9S4VU"
 
-export API_ID="8"
-export API_HASH="7245de8e747a0d6fbe11f7cc14fcc0bb"
+export API_ID="${API_ID:?Set API_ID}"
+export API_HASH="${API_HASH:?Set API_HASH}"
 
 export BUNDLE_ID="ph.telegra.Telegraph"
-export APP_CENTER_ID="0"
 export IS_INTERNAL_BUILD="false"
 export IS_APPSTORE_BUILD="true"
 export APPSTORE_ID="686449807"

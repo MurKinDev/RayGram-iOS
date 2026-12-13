@@ -35,9 +35,12 @@ struct AvatarView: View {
         switch avatar.kind {
         case .savedMessages:
             ZStack {
-                Circle().fill(Color.accentColor)
-                Image(systemName: "bookmark.fill")
-                    .font(.system(size: size * 0.42))
+                Circle().fill(gradient(savedMessagesGradient))
+                Image("SavedMessagesGlyph")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size * 0.56, height: size * 0.56)
                     .foregroundStyle(.white)
             }
         case .normal:
@@ -47,15 +50,60 @@ struct AvatarView: View {
                 Image(uiImage: img).resizable().scaledToFill().blur(radius: 1.5)
             } else {
                 ZStack {
-                    Circle().fill(avatarPalette[avatar.colorIndex])
+                    Circle().fill(gradient(avatarGradients[avatar.colorIndex]))
                     Text(avatar.initials)
-                        .font(.system(size: size * 0.4, weight: .semibold))
+                        .font(.system(size: size * 0.42, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                 }
             }
         }
     }
+
+    private func gradient(_ stops: (top: Color, bottom: Color)) -> LinearGradient {
+        LinearGradient(colors: [stops.top, stops.bottom], startPoint: .top, endPoint: .bottom)
+    }
 }
+
+// MARK: Swiftgram
+struct SenderNameLabelView: View {
+    let name: String
+    var avatar: AvatarVisual? = nil
+    var colorIndex: Int? = nil
+    var onRequestDownload: (Int) -> Void = { _ in }
+    var onCancelDownload: (Int) -> Void = { _ in }
+
+    private let avatarSize: CGFloat = 12
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 3) {
+            if let avatar {
+                AvatarView(
+                    avatar: avatar,
+                    onRequestDownload: onRequestDownload,
+                    onCancelDownload: onCancelDownload,
+                    size: avatarSize
+                )
+            } else {
+                ZStack {
+                    Circle().fill(color)
+                    Text(String(avatarInitials(from: name).prefix(1)))
+                        .font(.system(size: avatarSize * 0.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: avatarSize, height: avatarSize)
+            }
+
+            Text(name)
+                .font(.caption2)
+                .foregroundStyle(color)
+        }
+    }
+
+    private var color: Color {
+        avatarPalette[colorIndex ?? paletteIndex(forName: name)]
+    }
+}
+//
 
 #if DEBUG
 #Preview("Avatar — initials") {

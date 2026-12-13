@@ -1,15 +1,30 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 
+# MARK: Swiftgram
+sgdeps = [
+    "//Raygram/RGSimpleSettings:RGSimpleSettings",
+    "//submodules/TranslateUI:TranslateUI"
+]
+#
+
 swift_library(
     name = "ChatMessageItemImpl",
     module_name = "ChatMessageItemImpl",
     srcs = glob([
         "Sources/**/*.swift",
-    ]),
+    ]) + [
+        # RAY: online dot on authors' avatars (W2-4)
+        "//Raygram/Features/Appearance:ChatMessageItemImplSources",
+    ],
     copts = [
         "-warnings-as-errors",
     ],
-    deps = [
+    deps = sgdeps + [ # MARK: Swiftgram
+        "//submodules/TelegramUI/Components/StaticGlassBackground",
+        "//submodules/TelegramUI/Components/GlassBackgroundComponent",
+        # RAY: appearance snapshot, online dot (W2-4)
+        "//Raygram/Features/Appearance:RGAppearanceSettings",
+        "//submodules/PeerOnlineMarkerNode:PeerOnlineMarkerNode",
         "//submodules/Postbox",
         "//submodules/AsyncDisplayKit",
         "//submodules/Display",

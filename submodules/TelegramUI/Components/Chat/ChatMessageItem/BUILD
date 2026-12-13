@@ -10,6 +10,8 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        # RAY: appearance snapshot (hidden channel comments) — W2-4
+        "//Raygram/Features/Appearance:RGAppearanceSettings",
         "//submodules/AsyncDisplayKit",
         "//submodules/Display",
         "//submodules/SSignalKit/SwiftSignalKit",

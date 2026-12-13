@@ -124,7 +124,12 @@ final class PasscodeKeychain: PasscodeStorage {
             kSecAttrSynchronizable as String: false
         ]
         #if !os(macOS)
-        query[kSecAttrAccessGroup as String] = try account.hasPrefix("biometric.") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()
+        if let sharedGroup = try? self.environment.sharedAccessGroup(),
+           FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: sharedGroup) != nil {
+            if let group = try? (account.hasPrefix("biometric.") ? self.environment.privateAccessGroup() : sharedGroup) {
+                query[kSecAttrAccessGroup as String] = group
+            }
+        }
         #endif
         return query
     }
@@ -156,7 +161,13 @@ final class PasscodeKeychain: PasscodeStorage {
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         if let context { query[kSecUseAuthenticationContext as String] = context }
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        var status = SecItemCopyMatching(query as CFDictionary, &result)
+        #if !os(macOS)
+        if status == errSecMissingEntitlement && query[kSecAttrAccessGroup as String] != nil {
+            query.removeValue(forKey: kSecAttrAccessGroup as String)
+            status = SecItemCopyMatching(query as CFDictionary, &result)
+        }
+        #endif
         if status == errSecItemNotFound { return nil }
         if status == errSecUserCanceled { throw PasscodeError.cancelled }
         guard status == errSecSuccess, let data = result as? Data else { throw PasscodeError.keychain(status) }
@@ -184,9 +195,15 @@ final class PasscodeKeychain: PasscodeStorage {
     #endif
 
     func write(_ data: Data, account: String, biometric: Bool = false) throws {
-        let query = try self.query(account)
+        var query = try self.query(account)
         if !biometric {
-            let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+            var status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+            #if !os(macOS)
+            if status == errSecMissingEntitlement && query[kSecAttrAccessGroup as String] != nil {
+                query.removeValue(forKey: kSecAttrAccessGroup as String)
+                status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+            }
+            #endif
             if status == errSecSuccess { return }
             guard status == errSecItemNotFound else { throw PasscodeError.keychain(status) }
         }
@@ -202,7 +219,13 @@ final class PasscodeKeychain: PasscodeStorage {
         } else {
             insert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         }
-        let status = SecItemAdd(insert as CFDictionary, nil)
+        var status = SecItemAdd(insert as CFDictionary, nil)
+        #if !os(macOS)
+        if status == errSecMissingEntitlement && insert[kSecAttrAccessGroup as String] != nil {
+            insert.removeValue(forKey: kSecAttrAccessGroup as String)
+            status = SecItemAdd(insert as CFDictionary, nil)
+        }
+        #endif
         if biometric, status == errSecMissingEntitlement {
             throw PasscodeError.biometricsUnavailable
         }
@@ -210,7 +233,14 @@ final class PasscodeKeychain: PasscodeStorage {
     }
 
     func remove(_ account: String) throws {
-        let status = SecItemDelete(try self.query(account) as CFDictionary)
+        var query = try self.query(account)
+        var status = SecItemDelete(query as CFDictionary)
+        #if !os(macOS)
+        if status == errSecMissingEntitlement && query[kSecAttrAccessGroup as String] != nil {
+            query.removeValue(forKey: kSecAttrAccessGroup as String)
+            status = SecItemDelete(query as CFDictionary)
+        }
+        #endif
         guard status == errSecSuccess || status == errSecItemNotFound else { throw PasscodeError.keychain(status) }
     }
 }
@@ -256,6 +286,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
         var id: String
         var revision: UInt64 = 1
         var managedPasscode = false
+        var databaseTransactionId: String?
         var kind: PasscodeKind?
         var salt: Data?
         var iterations: Int?
@@ -267,7 +298,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
         var biometricCleanup: [String] = []
 
         enum CodingKeys: String, CodingKey {
-            case version, id, revision, managedPasscode, kind, salt, iterations
+            case version, id, revision, managedPasscode, kind, salt, iterations, databaseTransactionId
             case wrappedKey, unprotectedKey, biometricAccount, pendingBiometricAccount, biometricCleanup
             case protectionEnabled = "walletProtection"
         }
@@ -427,6 +458,10 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
         }
     }
 
+    public func committedDatabaseTransactionId() throws -> String? {
+        try self.serialized { try self.load()?.databaseTransactionId }
+    }
+
     public func managedReference() throws -> PasscodeCredentialReference?? {
         try self.serialized {
             guard let record = try self.load(), record.managedPasscode else { return nil }
@@ -537,8 +572,8 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
         }
     }
 
-    public func setPasscode(_ code: String, kind: PasscodeKind, session: PasscodeSession?) throws -> PasscodeCredentialReference {
-        try self.serialized { try self.updatePasscode(code, kind: kind, access: session, createSession: false).reference }
+    public func setPasscode(_ code: String, kind: PasscodeKind, session: PasscodeSession?, databaseTransactionId: String? = nil) throws -> PasscodeCredentialReference {
+        try self.serialized { try self.updatePasscode(code, kind: kind, access: session, createSession: false, databaseTransactionId: databaseTransactionId).reference }
     }
 
     public func setPasscodeWithSettingsSession(_ code: String, kind: PasscodeKind, session: PasscodeSession?) throws -> (reference: PasscodeCredentialReference, session: PasscodeSession) {
@@ -558,7 +593,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
         }
     }
 
-    private func updatePasscode(_ code: String, kind: PasscodeKind, access: PasscodeSession?, createSession: Bool) throws -> (reference: PasscodeCredentialReference, session: PasscodeSession?) {
+    private func updatePasscode(_ code: String, kind: PasscodeKind, access: PasscodeSession?, createSession: Bool, databaseTransactionId: String? = nil) throws -> (reference: PasscodeCredentialReference, session: PasscodeSession?) {
         guard !Task.isCancelled else { throw PasscodeError.cancelled }
         if let access { try self.requirePasscodeManagement(access) }
         var record = try self.existingOrCreate()
@@ -583,6 +618,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
             record.unprotectedKey = nil
         }
         record.managedPasscode = true
+        if let databaseTransactionId { record.databaseTransactionId = databaseTransactionId }
         record.revision &+= 1
         if let access { _ = try self.validatedRecord(access) }
         if let session { try session.withKey { _ in } }
@@ -616,7 +652,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
         }
     }
 
-    public func disablePasscode(session: PasscodeSession) throws {
+    public func disablePasscode(session: PasscodeSession, databaseTransactionId: String? = nil) throws {
         try self.requirePasscodeManagement(session)
         try self.serialized {
             var record = try self.validatedRecord(session)
@@ -627,6 +663,7 @@ public final class PasscodeCredentialStore: @unchecked Sendable {
             record.wrappedKey = nil
             record.protectionEnabled = false
             record.managedPasscode = true
+            if let databaseTransactionId { record.databaseTransactionId = databaseTransactionId }
             if let account = record.biometricAccount {
                 record.biometricCleanup.append(account)
             }

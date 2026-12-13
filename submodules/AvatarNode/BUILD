@@ -5,7 +5,10 @@ swift_library(
     module_name = "AvatarNode",
     srcs = glob([
         "Sources/**/*.swift",
-    ]),
+    ]) + [
+        # RAY: avatar shape point (square avatars, W2-5)
+        "//Raygram/Features/Interface:AvatarNodePointSources",
+    ],
     copts = [
         "-warnings-as-errors",
     ],
@@ -24,6 +27,9 @@ swift_library(
         "//submodules/ComponentFlow",
         "//submodules/TelegramUI/Components/Stories/AvatarStoryIndicatorComponent",
         "//submodules/DirectMediaImageCache",
+        # RAY: hook points
+        "//Raygram/RGCore:RGCore",
+        "//submodules/AvatarPlaceholderColors",
     ],
     visibility = [
         "//visibility:public",

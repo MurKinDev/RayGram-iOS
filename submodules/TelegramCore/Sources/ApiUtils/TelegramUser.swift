@@ -1,6 +1,6 @@
 import Foundation
 import Postbox
-import TelegramApi
+internal import TelegramApi
 
 func parsedTelegramProfilePhoto(_ photo: Api.UserProfilePhoto) -> [TelegramMediaImageRepresentation] {
     var representations: [TelegramMediaImageRepresentation] = []
@@ -55,6 +55,8 @@ extension PeerVerification {
     }
 }
 
+
+private let botFlagsKeptOnMinUpdate: BotUserInfoFlags = [.canEdit, .isBusiness, .hasWebApp, .hasForum, .forumManagedByUser, .canManageBots, .isGuestChat, .isGuardBot, .displayForumAsSidebar]
 
 extension TelegramUser {
     convenience init(user: Api.User) {
@@ -145,6 +147,9 @@ extension TelegramUser {
                 if (flags2 & (1 << 20)) != 0 {
                     botFlags.insert(.isGuardBot)
                 }
+                if (flags2 & (1 << 22)) != 0 && botFlags.contains(.hasForum) {
+                    botFlags.insert(.forumSidebar)
+                }
                 botInfo = BotUserInfo(flags: botFlags, inlinePlaceholder: botInlinePlaceholder)
             }
             
@@ -189,13 +194,12 @@ extension TelegramUser {
                     break
                 }
             }
-            var finalEmojiStatus = emojiStatus.flatMap(PeerEmojiStatus.init(apiStatus:))
-            let peerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(id))
-            if RayGramSettings.localPremium {
-                finalEmojiStatus = RayGramSettings.resolveEmojiStatus(forRawId: id, server: finalEmojiStatus)
-            }
             
-            self.init(id: peerId, accessHash: accessHashValue, firstName: firstName, lastName: lastName, username: username, phone: phone, photo: representations, botInfo: botInfo, restrictionInfo: restrictionInfo, flags: userFlags, emojiStatus: finalEmojiStatus, usernames: usernames?.map(TelegramPeerUsername.init(apiUsername:)) ?? [], storiesHidden: storiesHidden, nameColor: nameColor, backgroundEmojiId: backgroundEmojiId, profileColor: profileColorIndex.flatMap { PeerNameColor(rawValue: $0) }, profileBackgroundEmojiId: profileBackgroundEmojiId, subscriberCount: subscriberCount, verificationIconFileId: verificationIconFileId, linkedCommunityId: linkedCommunityId)
+            var finalEmojiStatus = emojiStatus.flatMap(PeerEmojiStatus.init(apiStatus:))
+            if RGLocalPremiumSettings.isEnabled {
+                finalEmojiStatus = RGLocalPremiumSettings.resolveEmojiStatus(forRawId: id, server: finalEmojiStatus)
+            }
+            self.init(id: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(id)), accessHash: accessHashValue, firstName: firstName, lastName: lastName, username: username, phone: phone, photo: representations, botInfo: botInfo, restrictionInfo: restrictionInfo, flags: userFlags, emojiStatus: finalEmojiStatus, usernames: usernames?.map(TelegramPeerUsername.init(apiUsername:)) ?? [], storiesHidden: storiesHidden, nameColor: nameColor, backgroundEmojiId: backgroundEmojiId, profileColor: profileColorIndex.flatMap { PeerNameColor(rawValue: $0) }, profileBackgroundEmojiId: profileBackgroundEmojiId, subscriberCount: subscriberCount, verificationIconFileId: verificationIconFileId, linkedCommunityId: linkedCommunityId)
         case let .userEmpty(userEmptyData):
             let id = userEmptyData.id
             self.init(id: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(id)), accessHash: nil, firstName: nil, lastName: nil, username: nil, phone: nil, photo: [], botInfo: nil, restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
@@ -263,8 +267,8 @@ extension TelegramUser {
                             if (flags & (1 << 27)) != 0 {
                                 botFlags.insert(.canBeAddedToAttachMenu)
                             }
-                            if let botInfo = lhs.botInfo, botInfo.flags.contains(.canEdit) {
-                                botFlags.insert(.canEdit)
+                            if let botInfo = lhs.botInfo {
+                                botFlags.formUnion(botInfo.flags.intersection(botFlagsKeptOnMinUpdate))
                             }
                             botInfo = BotUserInfo(flags: botFlags, inlinePlaceholder: botInlinePlaceholder)
                         }
@@ -362,7 +366,10 @@ extension TelegramUser {
                 userFlags.insert(.isPremium)
             }
 
-            let botInfo: BotUserInfo? = rhs.botInfo
+            var botInfo: BotUserInfo? = rhs.botInfo
+            if let rhsBotInfo = rhs.botInfo, let lhsBotInfo = lhs.botInfo {
+                botInfo = BotUserInfo(flags: rhsBotInfo.flags.union(lhsBotInfo.flags.intersection(botFlagsKeptOnMinUpdate)), inlinePlaceholder: rhsBotInfo.inlinePlaceholder)
+            }
             
             let emojiStatus = rhs.emojiStatus
             

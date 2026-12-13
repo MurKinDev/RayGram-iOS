@@ -1,3 +1,7 @@
+// MARK: Swiftgram
+import RGSimpleSettings
+import TextFormat
+import TranslateUI
 import Foundation
 import UIKit
 import AsyncDisplayKit
@@ -12,6 +16,8 @@ import TopMessageReactions
 import ReactionSelectionNode
 import ChatControllerInteraction
 import ChatSendAudioMessageContextPreview
+import TelegramUIPreferences
+import ChatTextInputPanelNode
 
 extension ChatSendMessageEffect {
     convenience init(_ effect: ChatSendMessageActionSheetController.SendParameters.Effect) {
@@ -83,18 +89,67 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
         }
     }
     
+    let alwaysUseAI = selfController.context.engine.data.get(
+        TelegramEngine.EngineData.Item.Peer.AiComposeStyle(id: peerId)
+    )
+    |> map { style -> TextProcessingAlwaysUseSettings? in
+        return style.flatMap(TextProcessingAlwaysUseSettings.init(chatStyle:))
+    }
+    
     let _ = (combineLatest(
         selfController.context.account.viewTracker.peerView(peerId) |> take(1),
         effectItems,
         availableMessageEffects,
         hasPremium,
         editMessages,
-        ChatSendMessageContextScreen.initialData(context: selfController.context, currentMessageEffectId: currentMessageEffect?.id)
+        ChatSendMessageContextScreen.initialData(context: selfController.context, currentMessageEffectId: currentMessageEffect?.id),
+        alwaysUseAI
     )
-    |> deliverOnMainQueue).startStandalone(next: { [weak selfController] peerView, effectItems, availableMessageEffects, hasPremium, editMessages, initialData in
+    |> deliverOnMainQueue).startStandalone(next: { [weak selfController] peerView, effectItems, availableMessageEffects, hasPremium, editMessages, initialData, alwaysUseAI in
         guard let selfController, let peer = peerViewMainPeer(peerView) else {
             return
         }
+        
+        // MARK: Swiftgram
+        let outgoingMessageTranslateToLang = SGSimpleSettings.shared.outgoingLanguageTranslation[SGSimpleSettings.makeOutgoingLanguageTranslationKey(accountId: selfController.context.account.peerId.id._internalGetInt64Value(), peerId: peer.id.id._internalGetInt64Value())] ?? selfController.contentData?.state.predictedChatLanguage
+                
+        let sgTranslationContext: (outgoingMessageTranslateToLang: String?, translate: (() -> Void)?, changeTranslationLanguage: (() -> ())?) = (outgoingMessageTranslateToLang: outgoingMessageTranslateToLang, translate: { [weak selfController] in
+            guard let selfController else { return }
+            let textToTranslate = selfController.presentationInterfaceState.interfaceState.effectiveInputState.inputText.string
+            let textEntities = selfController.presentationInterfaceState.interfaceState.synchronizeableInputState?.entities ?? []
+            if let outgoingMessageTranslateToLang = outgoingMessageTranslateToLang {
+                let _ = (selfController.context.engine.messages.translate(text: textToTranslate, toLang: outgoingMessageTranslateToLang, entities: textEntities) |> deliverOnMainQueue).start(next: { [weak selfController] translatedTextAndEntities in
+                    guard let selfController, let translatedTextAndEntities else { return }
+                    let newInputText = chatInputStateStringWithAppliedEntities(translatedTextAndEntities.0, entities: translatedTextAndEntities.1)
+                    let newTextInputState = ChatTextInputState(inputText: newInputText, selectionRange: 0 ..< newInputText.length)
+                    selfController.updateChatPresentationInterfaceState(interactive: true, { state in
+                        return state.updatedInterfaceState { interfaceState in
+                            return interfaceState.withUpdatedEffectiveInputState(newTextInputState)
+                        }
+                    })
+                })
+            }
+        }, changeTranslationLanguage: { [weak selfController] in
+            guard let selfController else {
+                return
+            }
+            let controller = sgOutgoingTranslationLanguageSelectionController(context: selfController.context, selectedLanguage: outgoingMessageTranslateToLang, completion: { [weak selfController] toLang in
+                guard let selfController, let peerId = selfController.chatLocation.peerId else {
+                    return
+                }
+                var langCode = toLang
+                if langCode == "nb" {
+                    langCode = "no"
+                } else if langCode == "pt-br" {
+                    langCode = "pt"
+                }
+                SGSimpleSettings.shared.outgoingLanguageTranslation[SGSimpleSettings.makeOutgoingLanguageTranslationKey(accountId: selfController.context.account.peerId.id._internalGetInt64Value(), peerId: peerId.id._internalGetInt64Value())] = langCode
+                Queue.mainQueue().after(0.35) {
+                    chatMessageDisplaySendMessageOptions(selfController: selfController, node: node, gesture: gesture)
+                }
+            })
+            selfController.push(controller)
+        })
         
         if let editMessage = selfController.presentationInterfaceState.interfaceState.editMessage {
             if editMessages.isEmpty {
@@ -134,6 +189,7 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
             }
             
             let controller = makeChatSendMessageActionSheetController(
+                sgTranslationContext: sgTranslationContext,
                 initialData: initialData,
                 context: selfController.context,
                 updatedPresentationData: selfController.updatedPresentationData,
@@ -225,7 +281,30 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                 }
             }
 
+            // The chat's "Always use in this chat" AI rewrite, for a text the send button would rewrite: turned off here,
+            // or set up in the AI Editor, the same one the composer's AI button opens.
+            var aiRewrite: SendMessageActionSheetControllerParams.SendMessage.AIRewrite?
+            if mediaPreview == nil, selfController.chatDisplayNode.textInputPanelNode?.isAIEnabled == true, !(textInputView.attributedText?.string ?? "").isEmpty {
+                if case .customChatContents = selfController.presentationInterfaceState.subject {
+                } else {
+                    aiRewrite = SendMessageActionSheetControllerParams.SendMessage.AIRewrite(
+                        isOn: alwaysUseAI?.mode != nil,
+                        open: { [weak selfController] in
+                            // Once the menu has put the text back into the field.
+                            Queue.mainQueue().after(0.4) {
+                                selfController?.chatDisplayNode.openAICompose()
+                            }
+                        },
+                        turnOff: { [weak selfController] in
+                            // The note says what changed once the menu is gone.
+                            selfController?.chatDisplayNode.textInputPanelNode?.turnOffAlwaysAI(noticeDelay: 0.4)
+                        }
+                    )
+                }
+            }
+            
             let controller = makeChatSendMessageActionSheetController(
+                sgTranslationContext: sgTranslationContext,
                 initialData: initialData,
                 context: selfController.context,
                 updatedPresentationData: selfController.updatedPresentationData,
@@ -251,7 +330,9 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                     currentPrice: nil,
                     hasTimers: false,
                     sendPaidMessageStars: selfController.presentationInterfaceState.sendPaidMessageStars,
-                    isMonoforum: selfController.presentationInterfaceState.renderedPeer?.peer?.isMonoForum ?? false
+                    isMonoforum: selfController.presentationInterfaceState.renderedPeer?.peer?.isMonoForum ?? false,
+                    additionalItems: rgSendMenuItems(selfController), // RAY: features' items in the Send menu (RGChatScreenHooks.sendMenuItems)
+                    aiRewrite: aiRewrite
                 )),
                 hasEntityKeyboard: hasEntityKeyboard,
                 gesture: gesture,

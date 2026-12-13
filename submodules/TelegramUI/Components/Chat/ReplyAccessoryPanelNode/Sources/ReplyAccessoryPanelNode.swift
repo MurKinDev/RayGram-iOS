@@ -19,6 +19,7 @@ import AccessoryPanelNode
 import TelegramNotices
 import AppBundle
 import CompositeTextNode
+import RGFeaturesShared // RAY: RayGram message settings (W2-3)
 
 public final class ReplyAccessoryPanelNode: AccessoryPanelNode {
     private let messageDisposable = MetaDisposable()
@@ -58,6 +59,7 @@ public final class ReplyAccessoryPanelNode: AccessoryPanelNode {
         
         self.closeButton = HighlightableButtonNode()
         self.closeButton.accessibilityLabel = strings.VoiceOver_DiscardPreparedContent
+        self.closeButton.accessibilityTraits = [.button]
         self.closeButton.hitTestSlop = UIEdgeInsets(top: -8.0, left: -8.0, bottom: -8.0, right: -8.0)
         self.closeButton.setImage(PresentationResourcesChat.chatInputPanelCloseIconImage(theme), for: [])
         self.closeButton.displaysAsynchronously = false
@@ -157,7 +159,8 @@ public final class ReplyAccessoryPanelNode: AccessoryPanelNode {
                 let textFont = Font.regular(15.0)
                 let messageText: NSAttributedString
                 if isText, let message = message {
-                    let entities = (message.textEntitiesAttribute?.entities ?? []).filter { entity in
+                    // RAY: anti-spoiler (RGMessagesPolicy.visibleEntities)
+                    let entities = RGMessagesPolicy.visibleEntities(message.textEntitiesAttribute?.entities ?? []).filter { entity in
                         switch entity.type {
                         case .Spoiler, .CustomEmoji:
                             return true
@@ -223,7 +226,7 @@ public final class ReplyAccessoryPanelNode: AccessoryPanelNode {
                 }
                 strongSelf.previousMediaReference = updatedMediaReference
                 
-                let hasSpoiler = message?.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) ?? false
+                let hasSpoiler = (message?.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) ?? false) && !RGMessagesPolicy.revealsSpoilers // RAY: anti-spoiler
                 
                 var updateImageSignal: Signal<(TransformImageArguments) -> DrawingContext?, NoError>?
                 if mediaUpdated {

@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 import MtProtoKit
 
 
@@ -1039,11 +1039,22 @@ public func authorizeWithCode(accountManager: AccountManager<TelegramAccountMana
                             }
                     }
                  
-                    return account.network.request(Api.functions.auth.signIn(flags: flags, phoneNumber: number, phoneCodeHash: hash, phoneCode: phoneCode, emailVerification: emailVerification), automaticFloodWait: false)
+                    let network = account.network
+                    return network.request(Api.functions.auth.signIn(flags: flags, phoneNumber: number, phoneCodeHash: hash, phoneCode: phoneCode, emailVerification: emailVerification), automaticFloodWait: false)
+                    |> beforeStarted {
+                        LoginDiagnostics.shared.record(.codeCheckStarted, network: network)
+                    }
                     |> map { authorization in
+                        switch authorization {
+                        case .authorization:
+                            LoginDiagnostics.shared.record(.serverAuthorized, network: network)
+                        case .authorizationSignUpRequired:
+                            LoginDiagnostics.shared.record(.signUpRequired, network: network)
+                        }
                         return .authorization(authorization)
                     }
                     |> `catch` { error -> Signal<AuthorizationCodeResult, AuthorizationCodeVerificationError> in
+                        LoginDiagnostics.shared.recordCodeCheckFailure(rpcCode: error.errorCode, description: error.errorDescription, datacenterId: network.datacenterId, engine: network.engineKind)
                         switch (error.errorCode, error.errorDescription ?? "") {
                             case (401, "SESSION_PASSWORD_NEEDED"):
                                 return account.network.request(Api.functions.account.getPassword(), automaticFloodWait: false)
@@ -1103,12 +1114,19 @@ public func authorizeWithCode(accountManager: AccountManager<TelegramAccountMana
                                         let state = AuthorizedAccountState(isTestingEnvironment: account.testingEnvironment, masterDatacenterId: account.masterDatacenterId, peerId: user.id, state: nil, invalidatedChannels: [])
                                         initializedAppSettingsAfterLogin(transaction: transaction, appVersion: account.networkArguments.appVersion, syncContacts: syncContacts)
                                         transaction.setState(state)
+                                        transaction.afterCommit {
+                                            LoginDiagnostics.shared.record(.postboxCommitFinished, network: network)
+                                        }
                                         if let otherwiseReloginDays = otherwiseReloginDays, let value = forcedPasswordSetupNotice(otherwiseReloginDays) {
                                             transaction.setNoticeEntry(key: value.0, value: value.1)
                                         }
                                         return accountManager.transaction { transaction -> AuthorizeWithCodeResult in
                                             switchToAuthorizedAccount(transaction: transaction, account: account, isSupportUser: isSupportUser)
                                             return .loggedIn
+                                        }
+                                        |> map { result in
+                                            LoginDiagnostics.shared.record(.accountPromoted, network: network)
+                                            return result
                                         }
                                     case let .authorizationSignUpRequired(authorizationSignUpRequiredData):
                                         let termsOfService = authorizationSignUpRequiredData.termsOfService
@@ -1146,8 +1164,13 @@ public enum AuthorizationPasswordVerificationError {
 }
 
 public func authorizeWithPassword(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount, password: String, syncContacts: Bool) -> Signal<Void, AuthorizationPasswordVerificationError> {
+    let network = account.network
     return verifyPassword(account, password: password)
+    |> beforeStarted {
+        LoginDiagnostics.shared.record(.passwordCheckStarted, network: network)
+    }
     |> `catch` { error -> Signal<Api.auth.Authorization, AuthorizationPasswordVerificationError> in
+        LoginDiagnostics.shared.record(.checkRejected, datacenterId: network.datacenterId, engine: network.engineKind, failure: LoginDiagnostics.Failure(rpcCode: error.errorCode, description: error.errorDescription))
         if error.errorDescription.hasPrefix("FLOOD_WAIT") {
             return .fail(.limitExceeded)
         } else if error.errorDescription == "PASSWORD_HASH_INVALID" {
@@ -1157,6 +1180,12 @@ public func authorizeWithPassword(accountManager: AccountManager<TelegramAccount
         }
     }
     |> mapToSignal { result -> Signal<Void, AuthorizationPasswordVerificationError> in
+        switch result {
+        case .authorization:
+            LoginDiagnostics.shared.record(.serverAuthorized, network: network)
+        case .authorizationSignUpRequired:
+            LoginDiagnostics.shared.record(.signUpRequired, network: network)
+        }
         return account.postbox.transaction { transaction -> Signal<Void, NoError> in
             switch result {
             case let .authorization(authorizationData):
@@ -1176,9 +1205,15 @@ public func authorizeWithPassword(accountManager: AccountManager<TelegramAccount
                 }
                 initializedAppSettingsAfterLogin(transaction: transaction, appVersion: account.networkArguments.appVersion, syncContacts: syncContacts)
                 transaction.setState(state)
+                transaction.afterCommit {
+                    LoginDiagnostics.shared.record(.postboxCommitFinished, network: network)
+                }
                 
                 return accountManager.transaction { transaction -> Void in
                     switchToAuthorizedAccount(transaction: transaction, account: account, isSupportUser: isSupportUser)
+                }
+                |> map { _ in
+                    LoginDiagnostics.shared.record(.accountPromoted, network: network)
                 }
             case .authorizationSignUpRequired:
                 return .complete()

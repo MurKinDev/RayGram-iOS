@@ -1,0 +1,14 @@
+{
+  "core.import.invalidFormat": "Це не файл налаштувань RayGram, або файл пошкоджено.",
+  "core.import.unsupportedVersion": "Файл створено новішою версією RayGram (формат {version}). Оновіть застосунок, щоб імпортувати його.",
+  "core.language.followTelegram": "Як у Telegram",
+  "core.languageNativeName": "Українська",
+  "core.loginDiagnostics.confirm": "Перейти до поширення",
+  "core.loginDiagnostics.disclosure": "Звіт містить час подій і етапи входу, версію та номер збірки застосунку, центр обробки даних, мережевий рушій і категорію розпізнаних помилок сервера (RPC).\n\nЗвіт не містить номерів телефонів, кодів підтвердження, паролів, токенів, ідентифікаторів, необроблених запитів чи журналів. Нічого не надсилається автоматично — ви самі вибираєте, куди надіслати файл.",
+  "core.loginDiagnostics.exportFailed": "Не вдалося підготувати файл діагностики входу.",
+  "core.loginDiagnostics.noEvents": "Події діагностики входу ще не записано.",
+  "core.loginDiagnostics.share": "Поділитися діагностикою входу",
+  "core.loginDiagnostics.shareFailed": "Не вдалося поділитися файлом діагностики входу.",
+  "core.requiresRestart": "Потрібен перезапуск",
+  "core.requiresRestartFooter": "Зміна застосується після перезапуску RayGram."
+}

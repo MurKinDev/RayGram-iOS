@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import TelegramCore
+import RGAppearanceSettings // RAY: name color saturation
 
 private extension PeerNameColors.Colors {
     init?(colors: EngineAvailableColorOptions.MultiColorPack) {
@@ -29,10 +30,11 @@ public class PeerNameColors: Equatable {
     }
     
     public struct Colors: Equatable {
+        // Keep the original palette intact. get(_:dark:) applies the current snapshot once.
         public let main: UIColor
         public let secondary: UIColor?
         public let tertiary: UIColor?
-        
+
         public init(main: UIColor, secondary: UIColor?, tertiary: UIColor?) {
             self.main = main
             self.secondary = secondary
@@ -62,6 +64,7 @@ public class PeerNameColors: Equatable {
             }
         }
     }
+
     
     public static var defaultSingleColors: [Int32: Colors] {
         return [
@@ -112,7 +115,21 @@ public class PeerNameColors: Equatable {
     public let profileColorsChannelMinRequiredBoostLevel: [Int32: Int32]
     public let profileColorsGroupMinRequiredBoostLevel: [Int32: Int32]
     
+    // RAY: desaturated name colors, made once per (color, saturation) and not on every `get`
+    private let rgCache = RGNameColorCache()
+
     public func get(_ color: PeerNameColor, dark: Bool = false) -> Colors {
+        let colors = self.rgUpstreamGet(color, dark: dark)
+        // RAY: name color saturation (appearance.theme.nameSaturation); 1 = the server's colors
+        let saturation = RGAppearanceSnapshot.current.nameColorSaturation
+        if saturation >= 1.0 {
+            return colors
+        }
+        return self.rgCache.colors(colors, key: Int64(color.rawValue) << 1 | (dark ? 1 : 0), saturation: saturation)
+    }
+
+    // RAY: the upstream body of `get`
+    private func rgUpstreamGet(_ color: PeerNameColor, dark: Bool) -> Colors {
         if dark, let colors = self.darkColors[color.rawValue] {
             return colors
         } else if let colors = self.colors[color.rawValue] {
@@ -360,4 +377,39 @@ public extension PeerCollectibleColor {
             return nil
         }
     }
+}
+
+// RAY: cache of name colors with reduced saturation (appearance.theme.nameSaturation)
+private final class RGNameColorCache {
+    private let lock = NSLock()
+    private var saturation: Double = 1.0
+    private var values: [Int64: PeerNameColors.Colors] = [:]
+
+    func colors(_ colors: PeerNameColors.Colors, key: Int64, saturation: Double) -> PeerNameColors.Colors {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        if self.saturation != saturation {
+            self.saturation = saturation
+            self.values.removeAll()
+        }
+        if let value = self.values[key] {
+            return value
+        }
+        let value = PeerNameColors.Colors(main: rgDesaturated(colors.main, saturation), secondary: colors.secondary.flatMap { rgDesaturated($0, saturation) }, tertiary: colors.tertiary.flatMap { rgDesaturated($0, saturation) })
+        self.values[key] = value
+        return value
+    }
+}
+
+private func rgDesaturated(_ color: UIColor, _ saturation: Double) -> UIColor {
+    var hue: CGFloat = 0.0
+    var currentSaturation: CGFloat = 0.0
+    var brightness: CGFloat = 0.0
+    var alpha: CGFloat = 0.0
+    guard color.getHue(&hue, saturation: &currentSaturation, brightness: &brightness, alpha: &alpha) else {
+        return color
+    }
+    return UIColor(hue: hue, saturation: currentSaturation * CGFloat(saturation), brightness: brightness, alpha: alpha)
 }

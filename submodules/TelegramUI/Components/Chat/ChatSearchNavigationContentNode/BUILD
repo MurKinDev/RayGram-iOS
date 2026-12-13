@@ -23,6 +23,8 @@ swift_library(
         "//submodules/ComponentFlow",
         "//submodules/Components/ComponentDisplayAdapters",
         "//submodules/ActivityIndicator",
+        # RAY: bookmarks row under the search field (W2-2)
+        "//Raygram/Features/AntiDelete:RGBookmarkSearchRow",
     ],
     visibility = [
         "//visibility:public",

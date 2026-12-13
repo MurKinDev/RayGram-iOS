@@ -10,6 +10,8 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        # RAY: RayGram (W2-3)
+        "//Raygram/Features/Shared:RGFeaturesShared",
         "//submodules/AsyncDisplayKit",
         "//submodules/TelegramCore",
         "//submodules/SSignalKit/SwiftSignalKit",

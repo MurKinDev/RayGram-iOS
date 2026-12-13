@@ -160,5 +160,12 @@ public func chatMessageBubbleImageContentCorners(relativeContentPosition positio
             }
     }
     
-    return ImageCorners(topLeft: topLeftCorner, topRight: topRightCorner, bottomLeft: bottomLeftCorner, bottomRight: bottomRightCorner)
+    // RAY: «Без хвостиков» — the media tail goes like the bubble images' tail (rgBubbleDrawsTail)
+    func rgTailless(_ corner: ImageCorner, incoming: Bool) -> ImageCorner {
+        if case let .Tail(radius, _) = corner, (!chatPresentationData.chatBubbleCorners.bubbleMode || !rgBubbleDrawsTail(incoming: incoming)) {
+            return .Corner(radius)
+        }
+        return corner
+    }
+    return ImageCorners(topLeft: topLeftCorner, topRight: topRightCorner, bottomLeft: rgTailless(bottomLeftCorner, incoming: true), bottomRight: rgTailless(bottomRightCorner, incoming: false))
 }

@@ -1,3 +1,4 @@
+import RGSimpleSettings
 import Foundation
 import UIKit
 import LegacyComponents
@@ -329,7 +330,7 @@ public func legacyEnqueueGifMessage(account: Account, data: Data, correlationId:
             let thumbnailImage = TGScaleImageToPixelSize(previewImage, thumbnailSize)!
             if let thumbnailData = thumbnailImage.jpegData(compressionQuality: 0.4) {
                 let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
-                account.postbox.mediaBox.storeResourceData(resource.id, data: thumbnailData)
+                TelegramEngine(account: account).resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: thumbnailData)
                 previewRepresentations.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(thumbnailSize), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false))
             }
             
@@ -365,6 +366,12 @@ public struct LegacyAssetPickerEnqueueMessage {
     public var message: EnqueueMessage
     public var uniqueId: String?
     public var isFile: Bool
+    
+    public init(message: EnqueueMessage, uniqueId: String?, isFile: Bool) {
+        self.message = message
+        self.uniqueId = uniqueId
+        self.isFile = isFile
+    }
 }
 
 public func legacyAssetPickerEnqueueMessages(
@@ -396,7 +403,7 @@ public func legacyAssetPickerEnqueueMessages(
                                 let thumbnailSize = thumbnail.size.aspectFitted(CGSize(width: 320.0, height: 320.0))
                                 let thumbnailImage = TGScaleImageToPixelSize(thumbnail, thumbnailSize)!
                                 if let thumbnailData = thumbnailImage.jpegData(compressionQuality: 0.4) {
-                                    account.postbox.mediaBox.storeResourceData(resource.id, data: thumbnailData)
+                                    TelegramEngine(account: account).resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: thumbnailData)
                                     representations.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(thumbnailSize), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false))
                                 }
                             }
@@ -405,7 +412,9 @@ public func legacyAssetPickerEnqueueMessages(
                                     var randomId: Int64 = 0
                                     arc4random_buf(&randomId, 8)
                                     let tempFilePath = NSTemporaryDirectory() + "\(randomId).jpeg"
-                                    let maxSize = item.forceHd ? CGSize(width: 2560.0, height: 2560.0) : CGSize(width: 1280.0, height: 1280.0)
+                                    // RAY: features may change outgoing photo size, quality and pixels (RGOutgoingImageHooks)
+                                    let rgMaxSide = RGOutgoingImageHooks.maxSide(item.forceHd ? 2560.0 : 1280.0, hd: item.forceHd)
+                                    let maxSize = CGSize(width: rgMaxSide, height: rgMaxSide)
                                     let scaledSize = image.size.aspectFittedOrSmaller(maxSize)
                                 
                                     if let scaledImage = TGScaleImageToPixelSize(image, scaledSize) {
@@ -413,7 +422,8 @@ public func legacyAssetPickerEnqueueMessages(
                                         defer {
                                             EngineTempBox.shared.dispose(tempFile)
                                         }
-                                        if let scaledImageData = compressImageToJPEG(scaledImage, quality: 0.6, tempFilePath: tempFile.path) {
+                                        // MARK: Swiftgram + RAY
+                                        if let scaledImageData = compressImageToJPEG(RGOutgoingImageHooks.transform(scaledImage, hd: item.forceHd), quality: RGOutgoingImageHooks.jpegQuality(Float(SGSimpleSettings.shared.outgoingPhotoQuality) / 100.0, hd: item.forceHd), tempFilePath: tempFile.path) {
                                             let _ = try? scaledImageData.write(to: URL(fileURLWithPath: tempFilePath))
 
                                             let resource = LocalFileReferenceMediaResource(localFilePath: tempFilePath, randomId: randomId)
@@ -693,7 +703,7 @@ public func legacyAssetPickerEnqueueMessages(
                                         let thumbnailSize = thumbnail.size.aspectFitted(CGSize(width: 320.0, height: 320.0))
                                         let thumbnailImage = TGScaleImageToPixelSize(thumbnail, thumbnailSize)!
                                         if let thumbnailData = thumbnailImage.jpegData(compressionQuality: 0.4) {
-                                            account.postbox.mediaBox.storeResourceData(resource.id, data: thumbnailData)
+                                            TelegramEngine(account: account).resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: thumbnailData)
                                             previewRepresentations.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(thumbnailSize), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false))
                                         }
                                     }
@@ -807,6 +817,7 @@ public func legacyAssetPickerEnqueueMessages(
                                     break
                             }
                         case let .video(data, thumbnail, cover, adjustments, caption, asFile, asAnimation, stickers):
+                            var adjustments = adjustments
                             var finalDimensions: CGSize
                             var finalDuration: Double
                             switch data {
@@ -844,7 +855,7 @@ public func legacyAssetPickerEnqueueMessages(
                                 let thumbnailSize = finalDimensions.aspectFitted(CGSize(width: 320.0, height: 320.0))
                                 let thumbnailImage = TGScaleImageToPixelSize(thumbnail, thumbnailSize)!
                                 if let thumbnailData = thumbnailImage.jpegData(compressionQuality: 0.4) {
-                                    account.postbox.mediaBox.storeResourceData(resource.id, data: thumbnailData)
+                                    TelegramEngine(account: account).resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: thumbnailData)
                                     previewRepresentations.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(thumbnailSize), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false))
                                 }
                             }
@@ -856,7 +867,7 @@ public func legacyAssetPickerEnqueueMessages(
                                 let coverSize = cover.size.aspectFitted(CGSize(width: maxSide, height: maxSide))
                                 let coverImage = TGScaleImageToPixelSize(cover, coverSize)!
                                 if let coverData = coverImage.jpegData(compressionQuality: 0.87) {
-                                    account.postbox.mediaBox.storeResourceData(resource.id, data: coverData)
+                                    TelegramEngine(account: account).resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: coverData)
                                     videoCover = TelegramMediaImage(
                                         imageId: EngineMedia.Id(namespace: 0, id: 0),
                                         representations: [
@@ -880,7 +891,78 @@ public func legacyAssetPickerEnqueueMessages(
                             if asAnimation {
                                 preset = TGMediaVideoConversionPresetAnimation
                             }
-                            if !asAnimation {
+                            // MARK: Swiftgram
+                            // TODO(swiftgram): Nice thumbnail
+                            var asTelescope = false
+                            if let strongAdjustments = adjustments, strongAdjustments.sendAsTelescope {
+                                asTelescope = true
+                                // Final size
+                                let size = CGSize(width: finalDimensions.width, height: finalDimensions.height)
+                                
+                                // Respecting user's crop
+                                var cropRect = strongAdjustments.cropRect
+                                
+                                let originalSize: CGSize
+                                if strongAdjustments.cropApplied(forAvatar: false) {
+                                    originalSize = strongAdjustments.originalSize
+                                } else {
+                                    // It's a hack, video is resized according to the quality preset
+                                    // To prevent this resize we must set original size the same as the after-resized video
+                                    originalSize = size
+                                }
+                                
+                                // Already square
+                                if abs(finalDimensions.width - finalDimensions.height) < CGFloat.ulpOfOne {
+                                    cropRect = cropRect.insetBy(dx: 13.0, dy: 13.0)
+                                    cropRect = cropRect.offsetBy(dx: 2.0, dy: 3.0)
+                                } else {
+                                // Need to make a square
+                                    let shortestSide = min(size.width, size.height)
+                                    let newX = cropRect.origin.x + (size.width - shortestSide) / 2.0
+                                    let newY = cropRect.origin.y + (size.height - shortestSide) / 2.0
+                                    cropRect = CGRect(x: newX, y: newY, width: shortestSide, height: shortestSide)
+                                    print("size.width \(size.width)")
+                                    print("size.height \(size.height)")
+                                    print("shortestSide \(shortestSide)")
+                                    print("cropRect.origin.x \(cropRect.origin.x)")
+                                    print("cropRect.origin.y \(cropRect.origin.y)")
+                                    print("newX \(newX)")
+                                    print("newY \(newY)")
+                                }
+                                
+                                let maxDuration: Double = 60.0
+                                let trimmedDuration: TimeInterval
+                                if strongAdjustments.trimApplied() {
+                                    trimmedDuration = strongAdjustments.trimEndValue - strongAdjustments.trimStartValue
+                                } else {
+                                    trimmedDuration = finalDuration
+                                }
+                                
+                                let trimEndValueLimited: TimeInterval
+                                if trimmedDuration > maxDuration {
+                                    trimEndValueLimited = strongAdjustments.trimEndValue - (trimmedDuration - maxDuration)
+                                } else {
+                                    trimEndValueLimited = strongAdjustments.trimEndValue
+                                }
+                                
+                                print("Preset TGMediaVideoConversionPresetVideoMessageHD \(TGMediaVideoConversionPresetVideoMessageHD)")
+                                print("Preset TGMediaVideoConversionPresetVideoMessage \(TGMediaVideoConversionPresetVideoMessage)")
+                                print("Preset TGMediaVideoConversionPresetCompressedLow \(TGMediaVideoConversionPresetCompressedLow)")
+                                
+                                // Dynamically calculate size with different presets and use the best one
+                                for presetTest in [TGMediaVideoConversionPresetVideoMessageHD, TGMediaVideoConversionPresetVideoMessage, TGMediaVideoConversionPresetCompressedLow] {
+                                    adjustments = TGVideoEditAdjustments(originalSize: originalSize, cropRect: cropRect, cropOrientation: strongAdjustments.cropOrientation, cropRotation: strongAdjustments.cropRotation, cropLockedAspectRatio: 1.0, cropMirrored: strongAdjustments.cropMirrored, trimStartValue: strongAdjustments.trimStartValue, trimEndValue: trimEndValueLimited, toolValues: strongAdjustments.toolValues, paintingData: strongAdjustments.paintingData, sendAsGif: false, sendAsTelescope: strongAdjustments.sendAsTelescope, preset: presetTest)
+
+                                    finalDimensions = TGMediaVideoConverter.dimensions(for: finalDimensions, adjustments: adjustments, preset: presetTest)
+                                    
+                                    let estimatedVideoMessageSize = TGMediaVideoConverter.estimatedSize(for: presetTest, duration: finalDuration, hasAudio: true)
+                                    if estimatedVideoMessageSize < 8 * 1024 * 1024 {
+                                        print("Using preset \(presetTest)")
+                                        preset = presetTest
+                                        break
+                                    }
+                                }
+                            } else if !asAnimation {
                                 finalDimensions = TGMediaVideoConverter.dimensions(for: finalDimensions, adjustments: adjustments, preset: TGMediaVideoConversionPresetCompressedMedium)
                             }
                             
@@ -903,13 +985,19 @@ public func legacyAssetPickerEnqueueMessages(
                                 case let .asset(asset):
                                     if let assetFileName = asset.fileName, !assetFileName.isEmpty {
                                         fileName = (assetFileName as NSString).lastPathComponent
+                                        // Sent as a video, it is re-encoded to MP4: keep the stem, not the ".mov" the server
+                                        // refuses for a self-destructing video (TTL_MEDIA_INVALID, bugs.telegram.org/c/68342).
+                                        if !asFile {
+                                            let stem = (fileName as NSString).deletingPathExtension
+                                            fileName = stem.isEmpty ? "video.mp4" : stem + ".mp4"
+                                        }
                                     }
                                     resource = VideoLibraryMediaResource(localIdentifier: asset.backingAsset.localIdentifier, conversion: asFile ? .passthrough : .compress(resourceAdjustments))
                                 case let .tempFile(path, _, _):
                                     if asFile || (asAnimation && !path.contains(".jpg")) {
                                         if let size = engineFileSize(path) {
                                             resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max), size: size)
-                                            account.postbox.mediaBox.moveResourceData(resource.id, fromTempPath: path)
+                                            TelegramEngine(account: account).resources.moveResourceData(id: EngineMediaResource.Id(resource.id), fromTempPath: path)
                                         } else {
                                             continue outer
                                         }
@@ -959,7 +1047,11 @@ public func legacyAssetPickerEnqueueMessages(
                                 attributes.append(EmbeddedMediaStickersMessageAttribute(files: stickerFiles))
                                 fileAttributes.append(.HasLinkedStickers)
                             }
-                            
+                            // MARK: Swiftgram
+                            if asTelescope {
+                                fileAttributes = [.FileName(fileName: "video.mp4"), .Video(duration: finalDuration, size: PixelDimensions(finalDimensions), flags: [.instantRoundVideo], preloadSize: nil, coverTime: nil, videoCodec: nil)]
+                            }
+                            //
                             let media: EngineRawMedia
                             let mediaReference: AnyMediaReference
                             if let adjustments, adjustments.isDefaultValuesForGif(), let originalMediaReference {

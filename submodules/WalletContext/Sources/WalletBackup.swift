@@ -127,16 +127,19 @@ private func exportWalletSecretPhraseAttempt(
 func exportWalletSecretPhrase(
     engine: TelegramEngine,
     password: String?,
-    expectedPublicKey: Data
+    expectedPublicKey: Data,
+    requestTimeout: Double? = nil
 ) async throws -> [String] {
-    return try await WalletSignalRequestContext<[String]>().run(
-        exportWalletSecretPhraseAttempt(
-            engine: engine,
-            password: password,
-            expectedPublicKey: expectedPublicKey,
-            retryFetchFailure: true
-        )
+    var request = exportWalletSecretPhraseAttempt(
+        engine: engine,
+        password: password,
+        expectedPublicKey: expectedPublicKey,
+        retryFetchFailure: true
     )
+    if let requestTimeout {
+        request = request |> timeout(requestTimeout, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.network))
+    }
+    return try await WalletSignalRequestContext<[String]>().run(request)
 }
 
 enum WalletPhraseCodec {

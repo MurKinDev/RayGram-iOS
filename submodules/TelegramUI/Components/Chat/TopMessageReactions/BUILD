@@ -5,7 +5,10 @@ swift_library(
     module_name = "TopMessageReactions",
     srcs = glob([
         "Sources/**/*.swift",
-    ]),
+    ]) + [
+        # RAY: own recent reactions point (W2-5)
+        "//Raygram/Features/Interface:TopMessageReactionsPointSources",
+    ],
     copts = [
         "-warnings-as-errors",
     ],
@@ -14,6 +17,8 @@ swift_library(
         "//submodules/TelegramCore",
         "//submodules/AccountContext",
         "//submodules/ReactionSelectionNode",
+        # RAY: hook points
+        "//Raygram/RGCore:RGCore",
     ],
     visibility = [
         "//visibility:public",

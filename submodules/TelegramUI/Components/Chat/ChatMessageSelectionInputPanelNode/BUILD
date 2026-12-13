@@ -24,6 +24,10 @@ swift_library(
         "//submodules/TelegramUI/Components/GlassBackgroundComponent",
         "//submodules/ComponentFlow",
         "//submodules/Components/ComponentDisplayAdapters",
+        # RAY: Swiftgram-parity settings and points (W5-SG)
+        "//Raygram/RGCore:RGCore",
+        "//Raygram/Features/Shared:RGFeaturesShared",
+        "//Raygram/Features/Extras:RGExtrasHooks",
     ],
     visibility = [
         "//visibility:public",

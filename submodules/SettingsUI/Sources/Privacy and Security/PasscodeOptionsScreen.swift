@@ -18,6 +18,7 @@ import ViewControllerComponent
 import MultilineTextComponent
 import ListSectionComponent
 import ListActionItemComponent
+import RGHooks // RAY: extra auto-lock values (RGPasscodeUIHooks)
 
 private struct PasscodeOptionsScreenData: Equatable {
     var accessChallenge: PostboxAccessChallengeData
@@ -54,7 +55,7 @@ private func passcodeOptionsAutolockString(strings: PresentationStrings, timeout
     case 5 * 60 * 60:
         return strings.PasscodeSettings_AutoLock_IfAwayFor_5hours
     default:
-        return ""
+        return RGPasscodeUIHooks.title(forAutolockTimeout: timeout) ?? "" // RAY: titles of extra auto-lock values (RGPasscodeUIHooks.autolockTitle)
     }
 }
 
@@ -66,7 +67,7 @@ private final class PasscodeOptionsScreenContextSource: ContextReferenceContentS
     }
 
     func transitionInfo() -> ContextControllerReferenceViewInfo? {
-        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: UIScreen.main.bounds, insets: UIEdgeInsets(top: -4.0, left: 0.0, bottom: -4.0, right: 0.0))
+        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: mainWindowScreenBounds, insets: UIEdgeInsets(top: -4.0, left: 0.0, bottom: -4.0, right: 0.0))
     }
 }
 
@@ -607,6 +608,7 @@ private final class PasscodeOptionsScreenComponent: Component {
             values.append(10)
             values.sort()
             #endif
+            values = RGPasscodeUIHooks.transformAutolockValues(values) // RAY: extra auto-lock values (RGPasscodeUIHooks.autolockValues)
 
             var items: [ContextMenuItem] = []
             for value in values {
@@ -620,7 +622,7 @@ private final class PasscodeOptionsScreenComponent: Component {
                 }, action: { [weak self] _, completion in
                     completion(.default)
                     self?.component?.model.changeAutolockTimeout(timeout)
-                })))
+                }, accessibilityIsSelected: currentTimeout == timeout)))
             }
             let contextController = makeContextController(
                 presentationData: presentationData,
@@ -717,8 +719,9 @@ private final class PasscodeOptionsScreenComponent: Component {
             let presentationData = component.model.presentationData
             let actionFont = Font.regular(presentationData.listsFontSize.baseDisplaySize)
             let footerFont = Font.regular(presentationData.listsFontSize.itemListBaseHeaderFontSize)
-            let sideInset = 16.0 + max(environment.safeInsets.left, environment.safeInsets.right)
-            let sectionWidth = availableSize.width - sideInset * 2.0
+            // Each side keeps its own safe inset (beside iPhone Duo's side strip only one side has one).
+            let sideInset = 16.0 + environment.safeInsets.left
+            let sectionWidth = availableSize.width - sideInset - 16.0 - environment.safeInsets.right
             var contentHeight = environment.navigationHeight + 16.0
 
             func updateSection(_ section: ComponentView<Empty>, header: String?, footer: String?, items: [AnyComponentWithIdentity<Empty>]) {

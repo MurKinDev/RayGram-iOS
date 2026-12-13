@@ -14,6 +14,7 @@ import ButtonComponent
 import MultilineTextComponent
 import TelegramPresentationData
 import TelegramCallsUI
+import RGHooks // RAY: capture protection
 
 final class StoryItemContentComponent: Component {
     typealias EnvironmentType = StoryContentItem.Environment
@@ -356,7 +357,7 @@ final class StoryItemContentComponent: Component {
                             useLargeThumbnail: false,
                             autoFetchFullSizeThumbnail: false,
                             tempFilePath: nil,
-                            captureProtected: component.item.isForwardingDisabled,
+                            captureProtected: RGChatScreenHooks.captureProtection(component.item.isForwardingDisabled, context: component.context, chatLocation: .peer(id: component.peer.id)), // RAY: screenshot bypass
                             hintDimensions: file.dimensions?.cgSize,
                             storeAfterDownload: nil,
                             displayImage: false,
@@ -477,7 +478,8 @@ final class StoryItemContentComponent: Component {
                         isConference: false,
                         beginWithVideo: false,
                         sharedAudioContext: nil,
-                        unmuteByDefault: false
+                        unmuteByDefault: false,
+                        isRtmpStream: liveStream.kind == .rtmp
                     )
                     self.mediaStreamCall = mediaStreamCall
                     
@@ -776,7 +778,7 @@ final class StoryItemContentComponent: Component {
                 availableReactions: component.availableReactions,
                 entityFiles: component.entityFiles,
                 size: size,
-                isCaptureProtected: component.item.isForwardingDisabled,
+                isCaptureProtected: RGChatScreenHooks.captureProtection(component.item.isForwardingDisabled, context: component.context, chatLocation: .peer(id: component.peer.id)), // RAY: screenshot bypass
                 attemptSynchronous: synchronousLoad,
                 isActive: self.progressMode.mode == .play,
                 transition: transition
@@ -930,11 +932,10 @@ final class StoryItemContentComponent: Component {
                 case let .file(file):
                     self.priorityDisposable = component.context.engine.resources.pushPriorityDownload(resourceId: file.resource.id.stringRepresentation)
                     
-                    fetchSignal = fetchedMediaResource(
-                        mediaBox: component.context.account.postbox.mediaBox,
+                    fetchSignal = component.context.engine.resources.fetch(
+                        reference: FileMediaReference.story(peer: peerReference, id: component.item.id, media: file).resourceReference(file.resource),
                         userLocation: .other,
-                        userContentType: .story,
-                        reference: FileMediaReference.story(peer: peerReference, id: component.item.id, media: file).resourceReference(file.resource)
+                        userContentType: .story
                     )
                     |> ignoreValues
                     |> `catch` { _ -> Signal<Never, NoError> in
@@ -972,7 +973,7 @@ final class StoryItemContentComponent: Component {
                         storyId: component.item.id,
                         media: messageMedia,
                         size: availableSize,
-                        isCaptureProtected: component.item.isForwardingDisabled,
+                        isCaptureProtected: RGChatScreenHooks.captureProtection(component.item.isForwardingDisabled, context: component.context, chatLocation: .peer(id: component.peer.id)), // RAY: screenshot bypass
                         attemptSynchronous: synchronousLoad,
                         transition: transition
                     )
@@ -1151,7 +1152,7 @@ final class StoryItemContentComponent: Component {
                         storyId: component.item.id,
                         media: messageMedia,
                         size: availableSize,
-                        isCaptureProtected: component.item.isForwardingDisabled,
+                        isCaptureProtected: RGChatScreenHooks.captureProtection(component.item.isForwardingDisabled, context: component.context, chatLocation: .peer(id: component.peer.id)), // RAY: screenshot bypass
                         attemptSynchronous: synchronousLoad,
                         transition: transition
                     )
@@ -1337,11 +1338,12 @@ final class StoryItemContentComponent: Component {
                     transition: unsuportedTransition,
                     component: AnyComponent(ButtonComponent(
                         background: ButtonComponent.Background(
+                            style: .glass,
                             color: environment.theme.list.itemCheckColors.fillColor,
                             foreground: environment.theme.list.itemCheckColors.foregroundColor,
-                            pressedColor: environment.theme.list.itemCheckColors.fillColor.withMultipliedAlpha(0.7)
+                            pressedColor: environment.theme.list.itemCheckColors.fillColor.withMultipliedAlpha(0.9)
                         ),
-                        content: AnyComponentWithIdentity(id: AnyHashable(""), component: AnyComponent(Text(text: component.strings.Story_UnsupportedAction, font: Font.semibold(17.0), color: environment.theme.list.itemCheckColors.foregroundColor
+                        content: AnyComponentWithIdentity(id: AnyHashable(""), component: AnyComponent(Text(text: component.strings.Story_UnsupportedAction.replacingOccurrences(of: "Telegram", with: "Swiftgram") /* MARK: Swiftgram */, font: Font.semibold(17.0), color: environment.theme.list.itemCheckColors.foregroundColor
                         ))),
                         isEnabled: true,
                         displaysProgress: false,
@@ -1353,7 +1355,7 @@ final class StoryItemContentComponent: Component {
                         }
                     )),
                     environment: {},
-                    containerSize: CGSize(width: 240.0, height: 50.0)
+                    containerSize: CGSize(width: 240.0, height: 52.0)
                 )
                 
                 let spacing: CGFloat = 24.0

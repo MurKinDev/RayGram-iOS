@@ -2,7 +2,6 @@ import PasscodeCore
 import Foundation
 import SwiftSignalKit
 import TelegramCore
-import Postbox
 import WalletEngineFFI
 
 let walletFiatRatesRefreshInterval: TimeInterval = 15 * 60
@@ -40,6 +39,10 @@ actor WalletContextImpl {
         let transfer: PreparedTransfer
         let request: PreparedEngineTransfer
         var sessionId: UUID? = nil
+        var allowsGasless: Bool = true
+        var gaslessMessages: [SendMessage]? = nil
+        var isGiftDeposit: Bool = false
+        var stakingOperation: WalletContext.StakingOperation? = nil
     }
 
     struct PendingTransferHistoryReconciliation {
@@ -68,6 +71,18 @@ actor WalletContextImpl {
     var transferMinAmount = WalletConfiguration.defaultValue.transferMinAmount
     var transferGaslessMinAmount = WalletConfiguration.defaultValue.transferGaslessMinAmount
     
+    var cardStickersByWallet: [String: [WalletContext.CardSticker]] = [:]
+    var cardStickerDirtyWallets: Set<String> = []
+    var serverCardsByWallet: [String: WalletCard] = [:]
+    var latestCardRevision: UInt64 = 0
+    var latestServerCard: WalletCard?
+    var cardStickerSavingAddress: String?
+    var cardStickerSaveError: WalletCardUpdateError?
+    var cardRefreshAgain = false
+    var cardRefreshTask: Task<Void, Never>?
+    var cardStickerSaveSchedule = WalletCardStickerSaveSchedule()
+    var cardStickerSaveTask: Task<Void, Never>?
+    var cardStickerSaveRevision: UInt64 = 0
     var storedState = WalletStoredState()
     var serverWalletState: TelegramCore.WalletState?
     var isChangingWalletLocally = false
@@ -79,6 +94,12 @@ actor WalletContextImpl {
     
     var transactionHistory = WalletTransactionHistory()
     var preparedTransfers: [String: PreparedEngineTransferRecord] = [:]
+    var pendingTransferCollectibles: [String: Collectible] = [:]
+    var pendingGiftDepositIds = Set<String>()
+    /// The traces of this session's staking operations: their raw transactions (the reserve going out and coming back)
+    /// are never shown, the operation is one row.
+    var stakingTraceIds = Set<String>()
+    var transferRecipientPeerIds: [String: EnginePeer.Id] = [:]
     var pendingTransferRegistrations: [String: WalletPendingTransferRegistrationRecord] = [:]
     var outgoingTransactionPresentationIdentities: [String: OutgoingTransactionPresentationIdentity] = [:]
     
@@ -208,8 +229,11 @@ actor WalletContextImpl {
 
     func shutdown() async {
         guard !self.isShutdown else { return }
+        self.output.transferBackgroundTasks.shutdown()
         self.discardPendingTransferRegistrations()
         self.isShutdown = true
+        self.cardRefreshTask?.cancel(); self.cardRefreshTask = nil
+        self.cardStickerSaveTask?.cancel(); self.cardStickerSaveTask = nil
         self.resetTonConnect()
         self.authorization.invalidate()
         self.preparedAuthorizations.removeAll()
@@ -336,7 +360,13 @@ actor WalletContextImpl {
         let newBalanceRequests = demand.balanceRequests.subtracting(self.screenDemand.balanceRequests)
         self.pendingBalanceRequests.formUnion(newBalanceRequests)
         self.pendingBalanceRequests.formIntersection(demand.balanceRequests)
+        let previousWalletCount = self.walletScreenCount
         self.screenDemand = demand
+        if previousWalletCount > 0 && self.walletScreenCount == 0 {
+            self.scheduleCardStickerSave(immediate: true)
+        } else if previousWalletCount == 0 && self.walletScreenCount > 0 && self.cardStickerSaveSchedule.pending == nil {
+            self.scheduleCardStickerSave(immediate: false)
+        }
         self.pendingScreenSynchronizationScope.formUnion(openedScope)
         self.pendingScreenSynchronizationScope.formIntersection(self.visibleScreenSynchronizationScope)
         if openedScope.contains(.transactions) || hasNewGaslessInfoRequests {
@@ -344,6 +374,22 @@ actor WalletContextImpl {
         }
         self.requestSynchronization(scope: openedScope)
         self.evaluateRuntimeDemand()
+        if openedScope.contains(.transactions), self.currentState.phase == .creating || self.currentState.phase == .empty {
+            self.requestServerWalletState()
+        }
+    }
+
+    func refreshWalletOverview() {
+        guard self.currentState.activeOperation?.defersServerWalletState != true else { return }
+        if self.currentState.canRefreshOverview {
+            let scope: WalletSynchronizationScope = self.currentState.isReadOnly ? .all : [.account, .transactions]
+            let remainingScope = scope.subtracting(self.activeSynchronizationScope)
+            if !remainingScope.isEmpty {
+                self.requestSynchronization(scope: remainingScope, force: true)
+            }
+        } else {
+            self.requestServerWalletState()
+        }
     }
 
     func restoreStoredState(_ storedState: WalletStoredState?, removeInvalidEntry: Bool) async {
@@ -382,6 +428,9 @@ actor WalletContextImpl {
             return
         }
         self.storedState = storedState
+        self.cardStickersByWallet = storedState.cardStickersByWallet
+        self.cardStickerDirtyWallets = storedState.cardStickerDirtyWallets
+        self.serverCardsByWallet = storedState.serverCardsByWallet
         self.balanceLastSuccessfulAt = storedState.balanceUpdatedAt
         self.fiatLastSuccessfulAt = storedState.fiatRatesUpdatedAt
         cachedTransactions = mergeTransactions(
@@ -389,6 +438,7 @@ actor WalletContextImpl {
         )
         let restoredState = State(
             phase: .restoring,
+            walletAddress: storedState.walletAddress,
             balance: storedState.balance.map { .value($0, updatedAt: storedState.balanceUpdatedAt ?? 0) } ?? .idle,
             transactions: TransactionsState(
                 items: Array(cachedTransactions.prefix(walletTransactionFetchLimit)),
@@ -408,7 +458,9 @@ actor WalletContextImpl {
             fiat: FiatState(
                 selectedCurrency: storedState.selectedFiatCurrency,
                 rates: storedState.fiatRates.map { .value($0, updatedAt: storedState.fiatRatesUpdatedAt ?? 0) } ?? .idle
-            )
+            ),
+            cardStickers: storedState.walletAddress.flatMap { storedState.cardStickersByWallet[$0] } ?? [],
+            cardStickerChangesPending: storedState.walletAddress.map { self.cardStickerDirtyWallets.contains($0) } ?? false
         )
         if self.pendingInitialServerWalletState != nil {
             self.currentState = restoredState
@@ -504,6 +556,7 @@ actor WalletContextImpl {
         do {
             let value = try await WalletSignalRequestContext<TelegramCore.WalletState>().run(
                 self.engine.wallet.getState()
+                |> timeout(15.0, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.timedOut))
             )
             try Task.checkCancellation()
             guard !self.isShutdown,
@@ -518,7 +571,7 @@ actor WalletContextImpl {
             var promotedReplacement = false
             let isMutatingReplacementCandidate = self.preparedRecoveryPhraseImportRecordId != nil
                 || self.currentState.activeOperation?.defersServerWalletState == true
-            if !isMutatingReplacementCandidate {
+            if !isMutatingReplacementCandidate && !self.currentState.isReadOnly {
                 do {
                     if case let .ready(_, _, _, address, publicKey, _) = value {
                         promotedReplacement = try await self.runtime.reconcileReplacementCandidate(
@@ -559,16 +612,20 @@ actor WalletContextImpl {
             if !self.isShutdown,
                self.serverStateMutationRevision == revision,
                self.latestWalletStateRevision == walletStateRevision,
-               self.activationGeneration == generation,
-               case .wallet = self.currentState.phase {
-                self.replaceState(
-                    phase: self.currentState.phase,
-                    balance: .stale(previous: self.currentState.balance.currentValue, error: .network,
-                        lastSuccessfulAt: self.balanceLastSuccessfulAt),
-                    transactions: self.currentState.transactions,
-                    pendingTransfers: self.currentState.pendingTransfers,
-                    activeOperation: self.currentState.activeOperation
-                )
+               self.activationGeneration == generation {
+                switch (self.currentState.phase, self.currentState.isReadOnly) {
+                case (.restoring, _), (.creating, _), (.wallet, _), (.failed, true):
+                    self.replaceState(
+                        phase: self.currentState.phase,
+                        balance: .stale(previous: self.currentState.balance.currentValue, error: .network,
+                            lastSuccessfulAt: self.balanceLastSuccessfulAt),
+                        transactions: self.currentState.transactions,
+                        pendingTransfers: self.currentState.pendingTransfers,
+                        activeOperation: self.currentState.activeOperation
+                    )
+                case (.empty, _), (.failed, false):
+                    break
+                }
             }
             self.scheduleServerStateRetry()
         }
@@ -623,7 +680,30 @@ actor WalletContextImpl {
         self.deferredServerWalletState = nil
         self.serverStateRetryTask?.cancel()
         self.serverStateRetryTask = nil
+        if self.serverWalletState == nil {
+            switch value {
+            case .ready:
+                self.logger.log("event=wallet_initial_server_state state=ready")
+            case let .empty(creating):
+                self.logger.log("event=wallet_initial_server_state state=\(creating ? "creating" : "empty")")
+            }
+        }
+        let previousServerState = self.serverWalletState
         self.serverWalletState = value
+        if self.currentState.isReadOnly,
+           case let .ready(_, _, _, address, publicKey, serverBalance) = value,
+           case let .ready(_, _, _, previousAddress, previousPublicKey, _)? = previousServerState,
+           walletEngineAddressesEqual(previousAddress, address), previousPublicKey == publicKey {
+            self.serverStateNeedsActivation = false
+            self.replaceState(
+                phase: self.currentState.phase,
+                balance: .value(serverBalance, updatedAt: currentWalletTimestamp()),
+                transactions: self.currentState.transactions,
+                pendingTransfers: [],
+                activeOperation: self.currentState.activeOperation
+            )
+            return
+        }
         if case let .ready(backupEnabled, _, _, address, publicKey, _) = value, !backupEnabled {
             self.completeAppliedKeyRotationIfBackupDisabled(
                 address: address, publicKey: publicKey, serverStateRevision: self.serverStateMutationRevision
@@ -728,9 +808,15 @@ actor WalletContextImpl {
                 gaslessInfo: .idle
             )
         case let .ready(backupEnabled, canExportPhrase, canEnableBackup, address, publicKey, serverBalance):
-            let isSameCachedIdentity = self.storedState.walletAddress.map {
-                walletEngineAddressesEqual($0, address)
-            } ?? false
+            let isSameCachedIdentity: Bool
+            if self.currentState.isReadOnly,
+               case let .ready(_, _, _, previousAddress, previousPublicKey, _)? = previousServerState {
+                isSameCachedIdentity = walletEngineAddressesEqual(previousAddress, address) && previousPublicKey == publicKey
+            } else {
+                isSameCachedIdentity = self.storedState.walletAddress.map {
+                    walletEngineAddressesEqual($0, address)
+                } ?? false
+            }
             let supersededBalance = isSameCachedIdentity ? nil : self.currentState.balance.currentValue
             let archivePreviousWallet = !self.isChangingWalletLocally
             self.observationTask?.cancel()
@@ -806,7 +892,8 @@ actor WalletContextImpl {
                     let exportedWords = try await exportWalletSecretPhrase(
                         engine: self.engine,
                         password: nil,
-                        expectedPublicKey: publicKey
+                        expectedPublicKey: publicKey,
+                        requestTimeout: 5.0
                     )
                     guard !self.isShutdown, self.activationGeneration == generation else {
                         return
@@ -877,6 +964,7 @@ actor WalletContextImpl {
                 pendingTransfers: self.currentState.pendingTransfers,
                 activeOperation: nil
             )
+            self.logger.log("event=wallet_engine_activation_ready can_sign=\(info.canSign)")
             self.beginObserving(snapshot: activation.snapshot, generation: generation)
             self.resumeDeferredSynchronizationIfNeeded()
             if self.hasActiveWalletRefreshDemand {
@@ -895,13 +983,17 @@ actor WalletContextImpl {
         } catch let error as WalletEngineStorageError {
             guard !self.isShutdown, self.activationGeneration == generation else { return }
             self.logger.error("wallet_engine_activation_failed", error)
+            let storageError = Self.storageError(error)
             self.replaceState(
-                phase: .failed(Self.storageError(error)),
+                phase: .failed(storageError),
                 balance: self.currentState.balance,
                 transactions: self.currentState.transactions,
                 pendingTransfers: [],
                 activeOperation: nil
             )
+            if self.currentState.isReadOnly {
+                self.requestSynchronization(scope: self.visibleScreenSynchronizationScope)
+            }
         } catch {
             guard !self.isShutdown, self.activationGeneration == generation else { return }
             self.logger.error("wallet_engine_activation_failed", error)
@@ -1043,7 +1135,8 @@ actor WalletContextImpl {
                     : current.transactionLt,
                 uiExpiresAt: current.uiExpiresAt,
                 createdAt: current.createdAt,
-                status: status
+                status: status,
+                stakingOperation: current.stakingOperation
             )
             values[index] = updated
             if send.phase == .confirmed, updated != current {
@@ -1176,6 +1269,24 @@ actor WalletContextImpl {
         } else {
             walletAddress = nil
         }
+        if case let .wallet(info) = phase, var stickers = self.cardStickersByWallet[info.address], !stickers.isEmpty {
+            let awaitingConfirmation = Set(self.currentState.transactions.items.filter { $0.status == .pending }.map(\.presentationId))
+            let sent = Set(transactions.items.compactMap { transaction -> String? in
+                guard transaction.status == .completed, transaction.direction == .outgoing,
+                      awaitingConfirmation.contains(transaction.presentationId), let gift = transaction.collectible else { return nil }
+                return walletCollectibleAddressKey(gift.address)
+            })
+            stickers.removeAll { sent.contains(walletCollectibleAddressKey($0.gift.address)) }
+            self.cardStickersByWallet[info.address] = stickers
+        }
+        let cardAddress: String?
+        switch phase {
+        case let .wallet(info): cardAddress = info.address
+        case .restoring: cardAddress = walletAddress
+        default: cardAddress = nil
+        }
+        if self.currentState.walletAddress != walletAddress { self.cardStickerSaveError = nil }
+        self.mergeLatestServerCard(address: cardAddress)
         let value = State(
             phase: phase,
             walletAddress: walletAddress,
@@ -1185,7 +1296,19 @@ actor WalletContextImpl {
             pendingTransfers: pendingTransfers,
             activeOperation: activeOperation,
             fiat: fiat ?? self.currentState.fiat,
-            gaslessInfo: gaslessInfo ?? self.currentState.gaslessInfo
+            gaslessInfo: gaslessInfo ?? self.currentState.gaslessInfo,
+            cardStickers: {
+                let address: String?
+                switch phase {
+                case let .wallet(info): address = info.address
+                case .restoring: address = walletAddress
+                default: address = nil
+                }
+                return address.flatMap { self.cardStickersByWallet[$0] } ?? []
+            }(),
+            cardStickerChangesPending: cardAddress.map { self.cardStickerDirtyWallets.contains($0) } ?? false,
+            isSavingCardStickers: cardAddress != nil && self.cardStickerSavingAddress == cardAddress,
+            cardStickerSaveError: self.cardStickerSaveError
         )
         for transaction in value.transactions.items where transaction.status == .completed || transaction.status == .failed {
             if transaction.presentationId.hasPrefix("pending:") {
@@ -1206,7 +1329,10 @@ actor WalletContextImpl {
             }
             return
         }
+        let wasWalletReady: Bool
+        if case .wallet = self.currentState.phase { wasWalletReady = true } else { wasWalletReady = false }
         self.currentState = value
+        if !wasWalletReady, self.walletScreenCount > 0 { self.scheduleCardStickerSave(immediate: false) }
         self.updateTonConnectWallet()
         self.updatePendingTransferExpirationSchedule(for: pendingTransfers)
         self.publishPresentationState()
@@ -1218,11 +1344,33 @@ actor WalletContextImpl {
     func publishPresentationState() {
         _ = self.pruneOutgoingTransactionPresentationIdentities(state: self.currentState)
         let presentationIds = self.outgoingTransactionPresentationIds()
+        for pending in self.currentState.pendingTransfers where pending.stakingOperation != nil {
+            if let traceId = pending.streamingTraceId {
+                self.stakingTraceIds.insert(traceId)
+            }
+            if let chainTraceId = pending.streamingData?.chainTraceId {
+                self.stakingTraceIds.insert(chainTraceId)
+            }
+        }
+        var collectibleByPendingId: [String: Collectible] = [:]
+        for pending in self.currentState.pendingTransfers {
+            guard let address = pending.collectibleAddress else {
+                continue
+            }
+            if let collectible = self.pendingTransferCollectibles[pending.id] ?? self.currentState.collectibles.items.first(where: { walletEngineAddressesEqual($0.address, address) }) {
+                collectibleByPendingId[pending.id] = collectible
+            }
+        }
+        self.pendingTransferCollectibles = self.pendingTransferCollectibles.filter { collectibleByPendingId[$0.key] != nil }
+        self.pendingGiftDepositIds = self.pendingGiftDepositIds.filter { collectibleByPendingId[$0] != nil }
         self.output.publish(state: self.streamingPresentationOverlay.applying(
             to: self.currentState,
             peerByAddress: self.peerByWalletAddress,
             presentationIdByTraceId: presentationIds.byTraceId,
             presentationIdByTransactionHash: presentationIds.byTransactionHash,
+            collectibleByPendingId: collectibleByPendingId,
+            giftDepositPendingIds: self.pendingGiftDepositIds,
+            stakingTraceIds: self.stakingTraceIds,
             log: self.logger.log
         ))
     }
@@ -1233,7 +1381,8 @@ actor WalletContextImpl {
             return pending.uiExpiresAt
                 ?? walletPendingTransferUIExpirationTimestamp(from: pending.createdAt)
         case .confirmed:
-            return nil
+            // A staking operation's row comes from the server alone; one that never comes does not wait forever.
+            return pending.stakingOperation != nil ? Int32(clamping: Int64(pending.createdAt) + 600) : nil
         }
     }
 
@@ -1422,11 +1571,14 @@ actor WalletContextImpl {
         return true
     }
 
-    private func persistStoredState(_ state: State) {
+    func persistStoredState(_ state: State) {
         var storedState = WalletStoredState()
+        storedState.cardStickersByWallet = self.cardStickersByWallet
+        storedState.cardStickerDirtyWallets = self.cardStickerDirtyWallets
+        storedState.serverCardsByWallet = self.serverCardsByWallet
         storedState.tonConnectRequests = self.storedState.tonConnectRequests
         storedState.walletAddress = {
-            if case .failed = state.phase { return self.storedState.walletAddress }
+            if case .failed = state.phase, !state.isReadOnly { return self.storedState.walletAddress }
             return state.walletAddress
         }()
         storedState.pendingTransfers = state.pendingTransfers
@@ -1498,17 +1650,14 @@ actor WalletContextImpl {
     }
 
     var isPollingEligible: Bool {
-        guard self.canUseNetworkRuntime,
-              self.hasActiveWalletRefreshDemand,
-              WalletStreamingDemand.needsPolling(
+        self.canUseNetworkRuntime
+            && self.hasActiveWalletRefreshDemand
+            && self.currentState.canRefreshOverview
+            && WalletStreamingDemand.needsPolling(
                 connection: self.streamingConnectionState,
                 hasPendingTransfer: !self.currentState.pendingTransfers.isEmpty,
                 hasUnreconciledBalance: self.streamingPresentationOverlay.hasUnreconciledBalance
-              ),
-              case .wallet = self.currentState.phase else {
-            return false
-        }
-        return true
+            )
     }
 
     func evaluatePollingDemand(refreshIfBecomingActive: Bool = false) {

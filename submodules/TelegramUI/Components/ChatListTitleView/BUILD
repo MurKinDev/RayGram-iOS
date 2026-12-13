@@ -5,7 +5,10 @@ swift_library(
     module_name = "ChatListTitleView",
     srcs = glob([
         "Sources/**/*.swift",
-    ]),
+    ]) + [
+        # RAY: chat list chrome points of W2-5 (title, search by id)
+        "//Raygram/Features/Interface:ChatListTitleViewPointSources",
+    ],
     copts = [
         "-warnings-as-errors",
     ],
@@ -23,6 +26,8 @@ swift_library(
         "//submodules/TelegramUI/Components/AnimationCache:AnimationCache",
         "//submodules/TelegramUI/Components/MultiAnimationRenderer:MultiAnimationRenderer",
         "//submodules/Components/ComponentDisplayAdapters:ComponentDisplayAdapters",
+        # RAY: hook points
+        "//Raygram/RGCore:RGCore",
     ],
     visibility = [
         "//visibility:public",

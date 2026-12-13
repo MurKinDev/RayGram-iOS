@@ -3,6 +3,24 @@ import Postbox
 
 public let anonymousSavedMessagesId: Int64 = 2666000
 
+public extension RestrictionRule {
+    // The server may join several platforms with a dash ("ios-android").
+    func appliesTo(platform: String, contentSettings: ContentSettings) -> Bool {
+        return self.platform.split(separator: "-").contains(where: { component in
+            let component = String(component)
+            return component == "all" || component == platform || contentSettings.addContentRestrictionReasons.contains(component)
+        })
+    }
+}
+
+extension Array where Element == RestrictionRule {
+    func containsSensitiveRule(platform: String, contentSettings: ContentSettings) -> Bool {
+        return self.contains(where: { rule in
+            return rule.reason == "sensitive" && rule.appliesTo(platform: platform, contentSettings: contentSettings)
+        })
+    }
+}
+
 public extension Peer {
     var debugDisplayTitle: String {
         switch self {
@@ -20,9 +38,8 @@ public extension Peer {
     }
     
     func restrictionText(platform: String, contentSettings: ContentSettings) -> String? {
-        if RayGramSettings.bypassSensitiveContent {
-            return nil
-        }
+        // RAY: features may ignore platform restrictions (RGRestrictionHooks.peerRestriction)
+        if !rgPeerRestrictionApplies(self) { return nil }
         var restrictionInfo: PeerAccessRestrictionInfo?
         switch self {
         case let user as TelegramUser:
@@ -33,14 +50,21 @@ public extension Peer {
             break
         }
         
+        // MARK: RayGram
+        let chatId = self.id.id._internalGetInt64Value()
+        if contentSettings.appConfiguration.sgWebSettings.global.forceReasons.contains(chatId) {
+            return "Unavailable in RayGram due to App Store Guidelines"
+        } else if contentSettings.appConfiguration.sgWebSettings.global.unforceReasons.contains(chatId) {
+            return nil
+        }
         if let restrictionInfo = restrictionInfo {
             for rule in restrictionInfo.rules {
                 if rule.reason == "sensitive" {
                     continue
                 }
-                if rule.platform == "all" || rule.platform == platform || contentSettings.addContentRestrictionReasons.contains(rule.platform) {
+                if rule.appliesTo(platform: platform, contentSettings: contentSettings) {
                     if !contentSettings.ignoreContentRestrictionReasons.contains(rule.reason) {
-                        return rule.text
+                        return rgExtrasRestrictionText(rule.text, reason: rule.reason, platform: rule.platform) // RAY: «Код ограничения» (RGExtrasCoreHooks.restrictionText)
                     }
                 }
             }
@@ -228,10 +252,8 @@ public extension Peer {
     }
     
     var isPremium: Bool {
-        if RayGramSettings.localPremium {
-            if RayGramSettings.isAccountPeerId(self.id) || RayGramSettings.isDeveloper(peerId: self.id) {
-                return true
-            }
+        if RGLocalPremiumSettings.isEnabled && RGLocalPremiumSettings.isAccountPeer(self.id) {
+            return true
         }
         switch self {
         case let user as TelegramUser:
@@ -260,9 +282,8 @@ public extension Peer {
     }
     
     var isCopyProtectionEnabled: Bool {
-        if RayGramSettings.bypassNoForwards {
-            return false
-        }
+        // RAY: features may lift copy protection (RGRestrictionHooks.copyProtection)
+        if let value = rgCopyProtectionOverride(.peer(self)) { return value }
         switch self {
         case let group as TelegramGroup:
             return group.flags.contains(.copyProtectionEnabled)
@@ -273,7 +294,7 @@ public extension Peer {
         }
     }
     
-    func hasSensitiveContent(platform: String) -> Bool {
+    func hasSensitiveContent(platform: String, contentSettings: ContentSettings) -> Bool {
         var restrictionInfo: PeerAccessRestrictionInfo?
         switch self {
         case let user as TelegramUser:
@@ -284,10 +305,8 @@ public extension Peer {
             break
         }
         
-        if let restrictionInfo, let rule = restrictionInfo.rules.first(where: { $0.reason == "sensitive" }) {
-            if rule.platform == "all" || rule.platform == platform {
-                return true
-            }
+        if let restrictionInfo {
+            return restrictionInfo.rules.containsSensitiveRule(platform: platform, contentSettings: contentSettings)
         }
         return false
     }
@@ -331,23 +350,22 @@ public extension Peer {
     }
     
     var nameColor: PeerColor? {
-        let rawId = self.id.id._internalGetInt64Value()
         switch self {
         case let user as TelegramUser:
-            var userColor = user.nameColor
-            if RayGramSettings.localPremium {
-                userColor = RayGramSettings.resolveNameColor(forRawId: rawId, server: userColor)
+            var userNameColor = user.nameColor
+            if RGLocalPremiumSettings.isEnabled {
+                userNameColor = RGLocalPremiumSettings.resolveNameColor(forRawId: self.id.id._internalGetInt64Value(), server: userNameColor)
             }
-            if let nameColor = userColor {
+            if let nameColor = userNameColor {
                 return nameColor
             } else {
-                return .preset(PeerNameColor(rawValue: Int32(rawId % 7)))
+                return .preset(PeerNameColor(rawValue: Int32(self.id.id._internalGetInt64Value() % 7)))
             }
         case let channel as TelegramChannel:
             if let nameColor = channel.nameColor {
                 return .preset(nameColor)
             } else {
-                return .preset(PeerNameColor(rawValue: Int32(rawId % 7)))
+                return .preset(PeerNameColor(rawValue: Int32(self.id.id._internalGetInt64Value() % 7)))
             }
         default:
             return nil
@@ -366,11 +384,10 @@ public extension Peer {
     }
     
     var profileColor: PeerNameColor? {
-        let rawId = self.id.id._internalGetInt64Value()
         switch self {
         case let user as TelegramUser:
-            if RayGramSettings.localPremium {
-                return RayGramSettings.resolveProfileColor(forRawId: rawId, server: user.profileColor)
+            if RGLocalPremiumSettings.isEnabled {
+                return RGLocalPremiumSettings.resolveProfileColor(forRawId: self.id.id._internalGetInt64Value(), server: user.profileColor)
             }
             return user.profileColor
         case let channel as TelegramChannel:
@@ -387,7 +404,14 @@ public extension Peer {
         default:
             break
         }
-        return self.profileColor
+        switch self {
+        case let user as TelegramUser:
+            return user.profileColor
+        case let channel as TelegramChannel:
+            return channel.profileColor
+        default:
+            return nil
+        }
     }
     
     var hasCustomNameColor: Bool {
@@ -399,11 +423,10 @@ public extension Peer {
     }
     
     var emojiStatus: PeerEmojiStatus? {
-        let rawId = self.id.id._internalGetInt64Value()
         switch self {
         case let user as TelegramUser:
-            if RayGramSettings.localPremium {
-                return RayGramSettings.resolveEmojiStatus(forRawId: rawId, server: user.emojiStatus)
+            if RGLocalPremiumSettings.isEnabled {
+                return RGLocalPremiumSettings.resolveEmojiStatus(forRawId: self.id.id._internalGetInt64Value(), server: user.emojiStatus)
             }
             return user.emojiStatus
         case let channel as TelegramChannel:
@@ -414,11 +437,10 @@ public extension Peer {
     }
     
     var backgroundEmojiId: Int64? {
-        let rawId = self.id.id._internalGetInt64Value()
         switch self {
         case let user as TelegramUser:
-            if RayGramSettings.localPremium {
-                return RayGramSettings.resolveBackgroundEmojiId(forRawId: rawId, server: user.backgroundEmojiId)
+            if RGLocalPremiumSettings.isEnabled {
+                return RGLocalPremiumSettings.resolveBackgroundEmojiId(forRawId: self.id.id._internalGetInt64Value(), server: user.backgroundEmojiId)
             }
             return user.backgroundEmojiId
         case let channel as TelegramChannel:
@@ -437,11 +459,10 @@ public extension Peer {
                 break
             }
         }
-        let rawId = self.id.id._internalGetInt64Value()
         switch self {
         case let user as TelegramUser:
-            if RayGramSettings.localPremium {
-                return RayGramSettings.resolveProfileBackgroundEmojiId(forRawId: rawId, server: user.profileBackgroundEmojiId)
+            if RGLocalPremiumSettings.isEnabled {
+                return RGLocalPremiumSettings.resolveProfileBackgroundEmojiId(forRawId: self.id.id._internalGetInt64Value(), server: user.profileBackgroundEmojiId)
             }
             return user.profileBackgroundEmojiId
         case let channel as TelegramChannel:

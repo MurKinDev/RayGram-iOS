@@ -1,0 +1,198 @@
+// ==RayGramPlugin==
+// @id org.raygram.examples.message-notes
+// @name Message Notes
+// @version 1.1.0
+// @author RayGram
+// @description Private notes under messages: long-press a message, tap «Message Note».
+// @permissions menus, decorations, ui
+// ==/RayGramPlugin==
+//
+// Notes never leave the device: they live in the plugin's own storage, keyed by
+// (peerId, namespace, messageId). The bubble shows the note as a footnote.
+// «Message Notes» in the chat action menu copies or clears the notes of a chat.
+
+var NOTE_LIMIT = 1000;
+var CACHE_LIMIT = 2048;
+
+// Notes are read on every decoration pass, which runs off the UI thread; a small
+// JS-side cache keeps that cheap. The native side caches decorations as well and
+// asks again after redraws, reloads and settings changes.
+var cache = new Map();
+
+function messageOf(context) {
+    if (!context) return null;
+    if (Array.isArray(context.messages)) return context.messages.length === 1 ? context.messages[0] : null;
+    if (typeof context.id === 'number' && context.peerId) return context;
+    return null;
+}
+
+function keyOf(message) {
+    return 'n:' + message.peerId + ':' + message.namespace + ':' + message.id;
+}
+
+function noteFor(message) {
+    if (!message) return null;
+    var key = keyOf(message);
+    if (cache.has(key)) return cache.get(key);
+    var value = rg.storage.get(key, null);
+    var text = typeof value === 'string' && value.length > 0 ? value : null;
+    if (cache.size >= CACHE_LIMIT) cache.clear();
+    cache.set(key, text);
+    return text;
+}
+
+function setNote(message, text) {
+    var key = keyOf(message);
+    if (!text) {
+        cache.set(key, null);
+        return rg.storage.remove(key);
+    }
+    var stored = text.slice(0, NOTE_LIMIT);
+    if (!rg.storage.set(key, stored)) return false;
+    cache.set(key, stored);
+    return true;
+}
+
+function noteKeys(peerId) {
+    var prefix = 'n:' + peerId + ':';
+    return rg.storage.keys().filter(function (key) { return key.indexOf(prefix) === 0; });
+}
+
+function notesForPeer(peerId) {
+    var result = [];
+    noteKeys(peerId).forEach(function (key) {
+        var value = rg.storage.get(key, null);
+        if (typeof value !== 'string' || !value) return;
+        var parts = key.split(':');
+        result.push({ key: key, namespace: Number(parts[2]), id: Number(parts[3]), text: value });
+    });
+    result.sort(function (a, b) { return a.id - b.id; });
+    return result;
+}
+
+async function editNote(message) {
+    var existing = noteFor(message) || '';
+    var text = await rg.ui.prompt({
+        title: existing ? 'Edit Note' : 'Add Note',
+        message: 'Message #' + message.id + (existing ? '. Clear the text to delete it.' : ''),
+        defaultValue: existing,
+        placeholder: 'Why does this message matter?',
+        confirmText: 'Save',
+        cancelText: 'Cancel'
+    });
+    if (text === null) return;
+    var trimmed = String(text).trim();
+    if (existing && !trimmed) {
+        setNote(message, '');
+        await rg.ui.redrawMessage(message.peerId, message.namespace, message.id);
+        rg.ui.bulletin('Note deleted.');
+        return;
+    }
+    if (!setNote(message, trimmed)) {
+        rg.ui.bulletin('Could not save the note.');
+        return;
+    }
+    await rg.ui.redrawMessage(message.peerId, message.namespace, message.id);
+    rg.ui.bulletin(existing ? 'Note updated.' : 'Note added.');
+}
+
+async function openNotes(peerId) {
+    var notes = notesForPeer(peerId);
+    if (!notes.length) return;
+    var choice = await rg.ui.actionSheet({
+        title: 'Message Notes',
+        items: [
+            { id: 'copy', title: 'Copy ' + notes.length + ' note(s)' },
+            { id: 'clear', title: 'Delete all notes in this chat', style: 'destructive' },
+            { id: 'cancel', title: 'Cancel', style: 'cancel' }
+        ]
+    });
+    if (choice === 'copy') {
+        var lines = notes.map(function (note) { return '- #' + note.id + ': ' + note.text; });
+        rg.ui.copyToClipboard(lines.join('\n'));
+        rg.ui.bulletin('Copied ' + notes.length + ' note(s).');
+    } else if (choice === 'clear') {
+        var confirmed = await rg.ui.confirm({
+            title: 'Delete all notes in this chat?',
+            message: notes.length + ' note(s) will be removed from this device.',
+            confirmText: 'Delete',
+            destructive: true
+        });
+        if (!confirmed) return;
+        noteKeys(peerId).forEach(function (key) { rg.storage.remove(key); });
+        cache.clear();
+        rg.ui.redrawAllMessages();
+        rg.ui.bulletin('Notes deleted.');
+    }
+}
+
+async function clearAllNotes() {
+    var keys = rg.storage.keys().filter(function (key) { return key.indexOf('n:') === 0; });
+    if (!keys.length) {
+        rg.ui.bulletin('There are no notes yet.');
+        return;
+    }
+    var confirmed = await rg.ui.confirm({
+        title: 'Delete all notes?',
+        message: keys.length + ' note(s) will be removed from this device.',
+        confirmText: 'Delete',
+        destructive: true
+    });
+    if (!confirmed) return;
+    keys.forEach(function (key) { rg.storage.remove(key); });
+    cache.clear();
+    rg.ui.redrawAllMessages();
+    rg.ui.bulletin('Notes deleted.');
+}
+
+definePlugin({
+    createSettings: function () {
+        var settings = rg.ui.settings;
+        return [
+            settings.Header('Notes in bubbles'),
+            settings.Switch({ key: 'showNotes', text: 'Show notes under messages', default: true }),
+            settings.Input({ key: 'prefix', text: 'Note prefix', default: '📝 ', hint: 'Shown before the note' }),
+            settings.Header('Storage'),
+            settings.Text({ text: 'Delete all notes', destructive: true, onClick: clearAllNotes })
+        ];
+    },
+
+    onMessageDecoration: function (message) {
+        if (rg.settings.get('showNotes', true) !== true) return;
+        var text = noteFor(message);
+        if (!text) return;
+        var prefix = String(rg.settings.get('prefix', '📝 ') || '');
+        return { footnote: (prefix + text).slice(0, NOTE_LIMIT), footnoteAlpha: 0.75 };
+    }
+});
+
+// One always-visible item is the reliable pattern: a `condition` is resolved asynchronously, so an
+// item that depends on it can look missing and the label cannot change between "add" and "edit".
+// Clear the text in the prompt to delete the note.
+rg.menu.add({
+    id: 'note',
+    location: 'messageContextMenu',
+    position: 'top',
+    text: 'Message Note',
+    icon: 'note.text',
+    priority: 40,
+    onClick: function (context) {
+        var message = messageOf(context);
+        return message ? editNote(message) : undefined;
+    }
+});
+
+rg.menu.add({
+    id: 'chat-notes',
+    location: 'chatActionMenu',
+    position: 'submenu',
+    text: 'Message Notes',
+    icon: 'note.text',
+    priority: 30,
+    condition: function (context) {
+        return !!context.peerId && notesForPeer(context.peerId).length > 0;
+    },
+    onClick: function (context) {
+        return context.peerId ? openNotes(context.peerId) : undefined;
+    }
+});

@@ -2,10 +2,96 @@ load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 
+# Packages allowed to depend on Postbox. This list only shrinks: when a refactor wave frees a
+# package, remove it here in the same commit (CLAUDE.md, "Postbox -> TelegramEngine refactor").
+package_group(
+    name = "clients",
+    packages = [
+        "//Telegram",
+        "//Telegram/NotificationService",
+        "//submodules/AccountContext",
+        "//submodules/AvatarNode",
+        "//submodules/ChatListUI",
+        "//submodules/ChatPresentationInterfaceState",
+        "//submodules/DirectMediaImageCache",
+        "//submodules/FeaturedStickersScreen",
+        "//submodules/FetchManagerImpl",
+        "//submodules/GalleryUI",
+        "//submodules/LegacyMediaPickerUI",
+        "//submodules/MediaPlayer",
+        "//submodules/PassportUI",
+        "//submodules/PhotoResources",
+        "//submodules/PremiumUI",
+        "//submodules/ShareItems",
+        "//submodules/StatisticsUI",
+        "//submodules/StickerResources",
+        "//submodules/TelegramAnimatedStickerNode",
+        "//submodules/TelegramCallsUI",
+        "//submodules/TelegramCore",
+        "//submodules/TelegramPermissionsUI",
+        "//submodules/TelegramPresentationData",
+        "//submodules/TelegramUI",
+        "//submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode",
+        "//submodules/TelegramUI/Components/Chat/ChatRecentActionsController",
+        "//submodules/TelegramUI/Components/ChatEntityKeyboardInputNode",
+        "//submodules/TelegramUI/Components/EmojiStatusComponent",
+        "//submodules/TelegramUI/Components/EmojiTextAttachmentView",
+        "//submodules/TelegramUI/Components/EntityKeyboard",
+        "//submodules/TelegramUI/Components/MediaEditor",
+        "//submodules/TelegramUI/Components/MediaEditorScreen",
+        "//submodules/TelegramUI/Components/Resources/FetchVideoMediaResource",
+        "//submodules/TelegramUI/Components/StickerPickerScreen",
+        "//submodules/TelegramUI/Components/Stories/StoryContainerScreen",
+        "//submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods",
+        "//submodules/TelegramUniversalVideoContent",
+        "//submodules/TemporaryCachedPeerDataManager",
+        "//submodules/TelegramUI/Components/Chat/ChatMessageItemImpl",
+        # RAY: the ported RayGram modules (Ghostgram feature set) use Postbox directly.
+        "//Raygram/RGHooks",
+        "//Raygram/Features/AntiDelete",
+        "//Raygram/Features/Appearance",
+        "//Raygram/Features/CallsMedia",
+        "//Raygram/Features/CameraMasks",
+        "//Raygram/Features/Extras",
+        "//Raygram/Features/Interface",
+        "//Raygram/Features/Messages",
+        "//Raygram/Features/NetworkSpoof",
+        "//Raygram/Features/Plugins",
+        "//Raygram/Features/ProfileExport",
+        "//Raygram/Features/RayMode",
+        "//Raygram/Features/Security",
+        "//Raygram/Features/Shared",
+        "//Raygram/Features/TikTok",
+        "//Raygram/Features/Vless",
+        "//Raygram/Features/Voice",
+    ],
+)
+
+# Packages whose remaining Postbox dependency is test targets only.
+package_group(
+    name = "test_clients",
+    packages = [
+        "//Tests/ComposerHarness",
+        "//submodules/TelegramStringFormatting",
+        "//submodules/TelegramUI/Components/Chat/ChatMessageItemCommon",
+        "//submodules/TelegramUI/Components/Chat/ChatRichTextEditorComposer",
+        "//submodules/TelegramUI/Components/Chat/EditableTokenListNode",
+        "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode",
+        "//submodules/TelegramUI/Components/RichTextEditorMessageConversion",
+        "//submodules/TextFormat",
+    ],
+)
+
+# MARK: Swiftgram
+sgsrc = [
+    "//Raygram/RGPostboxLocalPeerSearch:RGPostboxLocalPeerSearch"
+]
+#
+
 swift_library(
     name = "Postbox",
     module_name = "Postbox",
-    srcs = glob([
+    srcs = sgsrc + glob([ # MARK: Swiftgram
         "Sources/**/*.swift",
     ]),
     copts = [
@@ -23,7 +109,8 @@ swift_library(
         "//submodules/Utils/DarwinDirStat",
     ],
     visibility = [
-        "//visibility:public",
+        ":clients",
+        ":test_clients",
     ],
 )
 

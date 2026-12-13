@@ -10,11 +10,11 @@ from DecryptMatch import decrypt_match_data
 
 class BuildConfiguration:
     def __init__(self,
+        sg_config,
         bundle_id,
         api_id,
         api_hash,
         team_id,
-        app_center_id,
         is_internal_build,
         is_appstore_build,
         appstore_id,
@@ -23,11 +23,11 @@ class BuildConfiguration:
         enable_siri,
         enable_icloud
     ):
+        self.sg_config = sg_config
         self.bundle_id = bundle_id
         self.api_id = api_id
         self.api_hash = api_hash
         self.team_id = team_id
-        self.app_center_id = app_center_id
         self.is_internal_build = is_internal_build
         self.is_appstore_build = is_appstore_build
         self.appstore_id = appstore_id
@@ -36,15 +36,15 @@ class BuildConfiguration:
         self.enable_siri = enable_siri
         self.enable_icloud = enable_icloud
 
-    def write_to_variables_file(self, bazel_path, use_xcode_managed_codesigning, aps_environment, path):
+    def write_to_variables_file(self, bazel_path, use_xcode_managed_codesigning, aps_environment, path, has_widget_runtime_profile=False):
         string = ''
         string += 'telegram_bazel_path = "{}"\n'.format(bazel_path)
         string += 'telegram_use_xcode_managed_codesigning = {}\n'.format('True' if use_xcode_managed_codesigning else 'False')
+        string += 'sg_config = """{}"""\n'.format(self.sg_config)
         string += 'telegram_bundle_id = "{}"\n'.format(self.bundle_id)
         string += 'telegram_api_id = "{}"\n'.format(self.api_id)
         string += 'telegram_api_hash = "{}"\n'.format(self.api_hash)
         string += 'telegram_team_id = "{}"\n'.format(self.team_id)
-        string += 'telegram_app_center_id = "{}"\n'.format(self.app_center_id)
         string += 'telegram_is_internal_build = "{}"\n'.format(self.is_internal_build)
         string += 'telegram_is_appstore_build = "{}"\n'.format(self.is_appstore_build)
         string += 'telegram_appstore_id = "{}"\n'.format(self.appstore_id)
@@ -54,6 +54,8 @@ class BuildConfiguration:
         string += 'telegram_enable_siri = {}\n'.format(self.enable_siri)
         string += 'telegram_enable_icloud = {}\n'.format(self.enable_icloud)
         string += 'telegram_enable_watch = True\n'
+        # The message widget runtime extension is embedded only when its profile was found (Telegram/BUILD).
+        string += 'telegram_has_widget_runtime_extension = {}\n'.format('True' if has_widget_runtime_profile else 'False')
 
         if os.path.exists(path):
             os.remove(path)
@@ -68,35 +70,35 @@ def build_configuration_from_json(path):
     with open(path) as file:
         configuration_dict = json.load(file)
         required_keys = [
+            'sg_config',
             'bundle_id',
             'api_id',
             'api_hash',
             'team_id',
-            'app_center_id',
             'is_internal_build',
             'is_appstore_build',
             'appstore_id',
             'app_specific_url_scheme',
             'premium_iap_product_id',
             'enable_siri',
-            'enable_icloud'
+            'enable_icloud',
         ]
         for key in required_keys:
             if key not in configuration_dict:
                 print('Configuration at {} does not contain {}'.format(path, key))
         return BuildConfiguration(
+            sg_config=configuration_dict['sg_config'],
             bundle_id=configuration_dict['bundle_id'],
             api_id=configuration_dict['api_id'],
             api_hash=configuration_dict['api_hash'],
             team_id=configuration_dict['team_id'],
-            app_center_id=configuration_dict['app_center_id'],
             is_internal_build=configuration_dict['is_internal_build'],
             is_appstore_build=configuration_dict['is_appstore_build'],
             appstore_id=configuration_dict['appstore_id'],
             app_specific_url_scheme=configuration_dict['app_specific_url_scheme'],
             premium_iap_product_id=configuration_dict['premium_iap_product_id'],
             enable_siri=configuration_dict['enable_siri'],
-            enable_icloud=configuration_dict['enable_icloud']
+            enable_icloud=configuration_dict['enable_icloud'],
         )
 
 
@@ -113,6 +115,8 @@ def decrypt_codesigning_directory_recursively(source_base_path, destination_base
 
 
 def load_codesigning_data_from_git(working_dir, repo_url, temp_key_path, branch, password, always_fetch):
+    # MARK: Swiftgram
+    branch = "master"
     if not os.path.exists(working_dir):
         os.makedirs(working_dir, exist_ok=True)
 
@@ -153,6 +157,8 @@ def load_codesigning_data_from_git(working_dir, repo_url, temp_key_path, branch,
 
 def copy_profiles_from_directory(source_path, destination_path, team_id, bundle_id, certs_path=None):
     profile_name_mapping = {
+        # Swiftgram
+        # '.SGActionRequestHandler': 'SGActionRequestHandler',
         '.SiriIntents': 'Intents',
         '.NotificationContent': 'NotificationContent',
         '.NotificationService': 'NotificationService',
@@ -161,7 +167,8 @@ def copy_profiles_from_directory(source_path, destination_path, team_id, bundle_
         '.watchkitapp': 'WatchApp',
         '.watchkitapp.watchkitextension': 'WatchExtension',
         '.Widget': 'Widget',
-        '.BroadcastUpload': 'BroadcastUpload'
+        '.BroadcastUpload': 'BroadcastUpload',
+        '.WidgetRuntime': 'WidgetRuntime'
     }
 
     matched_any = False

@@ -1,3 +1,4 @@
+import RGSimpleSettings // MARK: Swiftgram
 import Foundation
 import AVFoundation
 import UIKit
@@ -8,6 +9,8 @@ import Vision
 import VideoToolbox
 import TelegramCore
 import Camera
+// RAY: RayGram round video settings and frame processor (masks)
+import RGCameraPipeline
 
 final class CameraOutput: NSObject {
     private struct RoundVideoFormatDescriptionCacheEntry {
@@ -21,6 +24,8 @@ final class CameraOutput: NSObject {
     let isVideoMessage: Bool
     
     var hasAudio: Bool = false
+    private var captureMode: CameraCaptureMode?
+    private var hasHighResolutionPhoto = false
     
     let photoOutput = AVCapturePhotoOutput()
     let videoOutput = AVCaptureVideoDataOutput()
@@ -46,6 +51,16 @@ final class CameraOutput: NSObject {
     private var captureOrientation: AVCaptureVideoOrientation = .portrait
         
     var processSampleBuffer: ((CMSampleBuffer, CVImageBuffer, AVCaptureConnection) -> Void)?
+
+    // RAY: round video settings of this session, the frame processor (masks) and the watermark
+    // of the current recording; defaults keep upstream's 400×400 H.264 1 Mbit/s
+    var rgRecording: RGRoundVideoRecordingConfig = .standard
+    var rgFrameProcessor: RGCameraFrameProcessor?
+    private var rgWatermark: RGRoundVideoWatermark?
+    private var rgFormatDescription: CMVideoFormatDescription?
+    private var rgSide: Int {
+        return self.rgRecording.outputSide(defaultSide: Int(videoMessageDimensions.width))
+    }
     var processAudioBuffer: ((CMSampleBuffer) -> Void)?
     var processCodes: (([CameraCode]) -> Void)?
         
@@ -70,7 +85,8 @@ final class CameraOutput: NSObject {
         self.audioOutput.setSampleBufferDelegate(nil, queue: nil)
     }
     
-    func configure(for session: CameraSession, device: CameraDevice, input: CameraInput, previewView: LegacyCameraSimplePreviewView?, audio: Bool, photo: Bool, metadata: Bool) {
+    func configure(for session: CameraSession, device: CameraDevice, input: CameraInput, previewView: LegacyCameraSimplePreviewView?, audio: Bool, photo: Bool, metadata: Bool, captureMode: CameraCaptureMode? = nil) {
+        self.captureMode = captureMode
         if session.session.canAddOutput(self.videoOutput) {
             if session.hasMultiCam {
                 session.session.addOutputWithNoConnections(self.videoOutput)
@@ -89,6 +105,11 @@ final class CameraOutput: NSObject {
             } else {
                 Logger.shared.log("Camera", "Can't add audio output")
             }
+            if captureMode != nil {
+                self.hasAudio = input.hasAudioInput(in: session) && session.session.outputs.contains(where: { $0 === self.audioOutput })
+            }
+        } else if captureMode != nil {
+            self.hasAudio = false
         }
         if photo, session.session.canAddOutput(self.photoOutput) {
             if session.hasMultiCam {
@@ -139,6 +160,52 @@ final class CameraOutput: NSObject {
                 Logger.shared.log("Camera", "Can't get video port")
             }
         }
+        
+        if photo, case .photo = captureMode {
+            self.configureHighResolutionPhoto(session: session, device: device)
+        } else if self.hasHighResolutionPhoto {
+            self.resetHighResolutionPhoto(device: device)
+        }
+    }
+    
+    private func resetHighResolutionPhoto(device: CameraDevice) {
+        self.hasHighResolutionPhoto = false
+        if #available(iOS 16.0, *) {
+            guard self.photoOutput.connection(with: .video) != nil, let format = device.videoDevice?.activeFormat else {
+                return
+            }
+            let videoDimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            let supported = format.supportedMaxPhotoDimensions
+            if let matching = supported.first(where: { $0.width == videoDimensions.width && $0.height == videoDimensions.height }) {
+                self.photoOutput.maxPhotoDimensions = matching
+            } else if let smallest = supported.min(by: { Int64($0.width) * Int64($0.height) < Int64($1.width) * Int64($1.height) }) {
+                self.photoOutput.maxPhotoDimensions = smallest
+            }
+        } else {
+            if self.photoOutput.isHighResolutionCaptureEnabled {
+                self.photoOutput.isHighResolutionCaptureEnabled = false
+            }
+        }
+    }
+    
+    private func configureHighResolutionPhoto(session: CameraSession, device: CameraDevice) {
+        guard session.session.outputs.contains(where: { $0 === self.photoOutput }), self.photoOutput.connection(with: .video) != nil else {
+            return
+        }
+        if #available(iOS 16.0, *) {
+            guard let photoDimensions = device.photoDimensions, let format = device.videoDevice?.activeFormat else {
+                return
+            }
+            if format.supportedMaxPhotoDimensions.contains(where: { $0.width == photoDimensions.width && $0.height == photoDimensions.height }) {
+                self.photoOutput.maxPhotoDimensions = photoDimensions
+                self.hasHighResolutionPhoto = true
+            }
+        } else {
+            if self.photoOutput.isHighResolutionCaptureEnabled == false {
+                self.photoOutput.isHighResolutionCaptureEnabled = true
+            }
+            self.hasHighResolutionPhoto = true
+        }
     }
         
     func invalidate(for session: CameraSession, switchAudio: Bool = true) {
@@ -179,7 +246,7 @@ final class CameraOutput: NSObject {
     func configureVideoStabilization() {
         if let videoDataOutputConnection = self.videoOutput.connection(with: .video) {
             if videoDataOutputConnection.isVideoStabilizationSupported {
-                videoDataOutputConnection.preferredVideoStabilizationMode = .standard
+                videoDataOutputConnection.preferredVideoStabilizationMode = self.rgStabilizationMode(connection: videoDataOutputConnection) // RAY: stabilization setting
             }
         }
     }
@@ -210,7 +277,19 @@ final class CameraOutput: NSObject {
             }
         }
         
-        let settings = AVCapturePhotoSettings(format: [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)])
+        let isEncodedPhoto = self.captureMode == .photo
+        let settings: AVCapturePhotoSettings
+        if isEncodedPhoto {
+            let codecType: AVVideoCodecType = self.photoOutput.availablePhotoCodecTypes.contains(.hevc) ? .hevc : .jpeg
+            settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: codecType])
+            if #available(iOS 16.0, *) {
+                settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
+            } else {
+                settings.isHighResolutionPhotoEnabled = self.photoOutput.isHighResolutionCaptureEnabled
+            }
+        } else {
+            settings = AVCapturePhotoSettings(format: [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)])
+        }
         settings.flashMode = mirror ? .off : flashMode
         if let previewPhotoPixelFormatType = settings.availablePreviewPhotoPixelFormatTypes.first {
             settings.previewPhotoFormat = [kCVPixelBufferPixelFormatTypeKey as String: previewPhotoPixelFormatType]
@@ -224,7 +303,7 @@ final class CameraOutput: NSObject {
         }
         
 #if targetEnvironment(simulator)
-        let image = generateImage(CGSize(width: 1080, height: 1920), opaque: true, scale: 1.0, rotatedContext: { size, context in
+        let image = generateImage(isEncodedPhoto ? CGSize(width: 1080, height: 1440) : CGSize(width: 1080, height: 1920), opaque: true, scale: 1.0, rotatedContext: { size, context in
             let colors: [UIColor] = [UIColor(rgb: 0xff00ff), UIColor(rgb: 0xff0000), UIColor(rgb: 0x00ffff), UIColor(rgb: 0x00ff00)]
             if let randomColor = colors.randomElement() {
                 context.setFillColor(randomColor.cgColor)
@@ -237,7 +316,7 @@ final class CameraOutput: NSObject {
         )
 #else
         let uniqueId = settings.uniqueID
-        let photoCapture = PhotoCaptureContext(ciContext: self.ciContext, settings: settings, orientation: orientation, mirror: mirror)
+        let photoCapture = PhotoCaptureContext(ciContext: self.ciContext, settings: settings, orientation: orientation, mirror: mirror, isEncoded: isEncodedPhoto)
         let _ = self.photoCaptureRequests.modify { dict in
             var dict = dict
             dict[uniqueId] = photoCapture
@@ -283,11 +362,20 @@ final class CameraOutput: NSObject {
         let dimensions: CGSize
         let videoSettings: [String: Any]
         if case .roundVideo = mode {
-            dimensions = videoMessageDimensions.cgSize
+            dimensions = CGSize(width: self.rgSide, height: self.rgSide) // RAY: round video resolution
             orientation = .landscapeRight
             
+            // RAY: bitrate and codec from the round video settings (upstream: H.264, 1 Mbit/s)
+            if self.rgRecording.useHEVC {
+                videoSettings = [
+                    AVVideoCodecKey: AVVideoCodecType.hevc,
+                    AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: self.rgRecording.bitrate(defaultKbps: 1000)],
+                    AVVideoWidthKey: Int(dimensions.width),
+                    AVVideoHeightKey: Int(dimensions.height)
+                ]
+            } else {
             let compressionProperties: [String: Any] = [
-                AVVideoAverageBitRateKey: 1000 * 1000,
+                AVVideoAverageBitRateKey: self.rgRecording.bitrate(defaultKbps: 1000), // RAY: bitrate setting
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                 AVVideoH264EntropyModeKey: AVVideoH264EntropyModeCABAC
             ]
@@ -297,21 +385,36 @@ final class CameraOutput: NSObject {
                 AVVideoWidthKey: Int(dimensions.width),
                 AVVideoHeightKey: Int(dimensions.height)
             ]
+            // MARK: Swiftgram
+            if SGSimpleSettings.shared.startTelescopeWithRearCam {
+                self.currentPosition = .back
+            }
+            //
+            }
+            self.rgWatermark = RGRoundVideoConfig.watermark(side: self.rgSide) // RAY: round video watermark
         } else {
             let codecType: AVVideoCodecType = hasHEVCHardwareEncoder ? .hevc : .h264
-            if orientation == .landscapeLeft || orientation == .landscapeRight {
-                dimensions = CGSize(width: 1920, height: 1080)
-            } else {
-                dimensions = CGSize(width: 1080, height: 1920)
-            }
             guard let settings = self.videoOutput.recommendedVideoSettings(forVideoCodecType: codecType, assetWriterOutputFileType: .mp4) else {
                 return .complete()
             }
             videoSettings = settings
+            dimensions = cameraRecordedDimensions(captureMode: self.captureMode, videoSettings: settings, isLandscape: orientation == .landscapeLeft || orientation == .landscapeRight)
         }
         
-        let audioSettings = self.audioOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mp4) ?? [:]
-        if self.hasAudio && audioSettings.isEmpty {
+        // RAY: «record without sound»: no audio settings = no audio track
+        let muteRoundVideo: Bool
+        if case .roundVideo = mode {
+            muteRoundVideo = self.rgRecording.muteAudio
+        } else {
+            muteRoundVideo = false
+        }
+        let audioSettings: [String: Any]
+        if muteRoundVideo || (self.captureMode != nil && !self.hasAudio) {
+            audioSettings = [:]
+        } else {
+            audioSettings = self.audioOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mp4) ?? [:]
+        }
+        if !muteRoundVideo && self.hasAudio && audioSettings.isEmpty {
             Logger.shared.log("Camera", "Audio settings are empty on recording start")
             return .fail(.audioInitializationError)
         }
@@ -407,14 +510,14 @@ final class CameraOutput: NSObject {
 
         let mediaSubType = CMFormatDescriptionGetMediaSubType(sourceFormatDescription)
         var updatedExtensions = extensions
-        updatedExtensions["CVBytesPerRow"] = videoMessageDimensions.width * 4
+        updatedExtensions["CVBytesPerRow"] = self.rgSide * 4 // RAY: round video resolution
 
         var outputFormatDescription: CMFormatDescription?
         let status = CMVideoFormatDescriptionCreate(
             allocator: nil,
             codecType: mediaSubType,
-            width: videoMessageDimensions.width,
-            height: videoMessageDimensions.height,
+            width: Int32(self.rgSide), // RAY: round video resolution
+            height: Int32(self.rgSide),
             extensions: updatedExtensions as CFDictionary,
             formatDescriptionOut: &outputFormatDescription
         )
@@ -548,7 +651,7 @@ final class CameraOutput: NSObject {
         if let current = self.roundVideoFilter {
             filter = current
         } else {
-            filter = CameraRoundLegacyVideoFilter(ciContext: self.ciContext, colorSpace: self.colorSpace, simple: self.exclusive)
+            filter = CameraRoundLegacyVideoFilter(ciContext: self.ciContext, colorSpace: self.colorSpace, simple: self.exclusive, side: self.rgSide) // RAY: round video resolution
             self.roundVideoFilter = filter
         }
         if !filter.isPrepared || filter.inputFormatDescription.map({ !CFEqual($0, newFormatDescription) }) ?? true {
@@ -558,6 +661,8 @@ final class CameraOutput: NSObject {
         guard let newPixelBuffer = filter.render(pixelBuffer: videoPixelBuffer, additional: additional, captureOrientation: self.captureOrientation, transitionFactor: transitionFactor) else {
             return nil
         }
+        // RAY: round video watermark over the finished square
+        self.rgWatermark?.draw(into: newPixelBuffer)
         
         var sampleTimingInfo: CMSampleTimingInfo = .invalid
         CMSampleBufferGetSampleTimingInfo(sampleBuffer, at: 0, timingInfoOut: &sampleTimingInfo)
@@ -603,6 +708,9 @@ extension CameraOutput: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureA
         guard CMSampleBufferDataIsReady(sampleBuffer) else {
             return
         }
+        // RAY: RayGram frame processor (masks): once per frame of the visible camera, before both
+        // the recorder and the preview see it
+        let sampleBuffer = self.rgProcessedSampleBuffer(sampleBuffer, connection: connection)
                         
         if let masterOutput = self.masterOutput {
             masterOutput.processVideoRecording(sampleBuffer, fromAdditionalOutput: true)
@@ -621,6 +729,79 @@ extension CameraOutput: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureA
         if #available(iOS 13.0, *) {
             Logger.shared.log("Camera", "Dropped sample buffer \(sampleBuffer.attachments)")
         }
+    }
+}
+
+// RAY: RayGram round video settings and frame processor
+extension CameraOutput {
+    private func rgStabilizationMode(connection: AVCaptureConnection) -> AVCaptureVideoStabilizationMode {
+        guard self.isVideoMessage else {
+            return .standard
+        }
+        switch self.rgRecording.stabilization {
+        case .standard:
+            return .standard
+        case .off:
+            return .off
+        case .cinematic:
+            let device = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device
+            if let device, device.activeFormat.isVideoStabilizationModeSupported(.cinematic) {
+                return .cinematic
+            }
+            return .standard
+        }
+    }
+
+    private func rgProcessedSampleBuffer(_ sampleBuffer: CMSampleBuffer, connection: AVCaptureConnection) -> CMSampleBuffer {
+        guard let processor = self.rgFrameProcessor, let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+            return sampleBuffer
+        }
+        let position = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device.position ?? .front
+        // Dual camera: only the camera the user sees is processed.
+        let master = self.masterOutput ?? self
+        if !master.exclusive && position != master.currentPosition {
+            return sampleBuffer
+        }
+        let quarterTurns: Int
+        switch self.captureOrientation {
+        case .landscapeLeft:
+            quarterTurns = position == .front ? 0 : 2
+        case .landscapeRight:
+            quarterTurns = position == .front ? 2 : 0
+        case .portraitUpsideDown:
+            quarterTurns = 3
+        default:
+            quarterTurns = 1
+        }
+        let info = RGCameraFrameInfo(
+            facing: position == .front ? .front : .back,
+            timestamp: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
+            orientation: RGCameraFrameInfo.orientation(quarterTurns: quarterTurns, mirrored: position == .front)
+        )
+        guard let processed = processor.process(pixelBuffer, info: info) else {
+            return sampleBuffer
+        }
+        if let current = self.rgFormatDescription, CMVideoFormatDescriptionMatchesImageBuffer(current, imageBuffer: processed) {
+        } else {
+            var formatDescription: CMVideoFormatDescription?
+            guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: processed, formatDescriptionOut: &formatDescription) == noErr, let formatDescription else {
+                return sampleBuffer
+            }
+            self.rgFormatDescription = formatDescription
+        }
+        guard let formatDescription = self.rgFormatDescription else {
+            return sampleBuffer
+        }
+        var timing = CMSampleTimingInfo(
+            duration: CMSampleBufferGetDuration(sampleBuffer),
+            presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
+            decodeTimeStamp: CMSampleBufferGetDecodeTimeStamp(sampleBuffer)
+        )
+        var result: CMSampleBuffer?
+        guard CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: processed, formatDescription: formatDescription, sampleTiming: &timing, sampleBufferOut: &result) == noErr, let result else {
+            return sampleBuffer
+        }
+        return result
     }
 }
 
