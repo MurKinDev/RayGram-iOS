@@ -61,8 +61,13 @@ final class ChatListV2HeaderHost {
         return self.view.view as? ChatListNavigationBar.View
     }
 
-    /// The folder tabs (`HorizontalTabsComponent` inside the header's panels).
+    let bottomFolderStrip = RGChatListBottomFolderStrip()
+
+    /// Swiping and reordering follow the same tabs in either position.
     var tabsView: HorizontalTabsComponent.View? {
+        if let tabs = self.bottomFolderStrip.tabsView {
+            return tabs
+        }
         guard let headerView = self.headerView, let panelsView = headerView.headerPanels as? HeaderPanelContainerComponent.View else {
             return nil
         }

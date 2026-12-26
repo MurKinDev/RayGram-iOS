@@ -57,7 +57,7 @@ extension ProfileSnapshot {
             isFake: isAccount ? false : (headerPeer?.isFake ?? false),
             isScam: isAccount ? false : (headerPeer?.isScam ?? false),
             emojiStatusFileId: emojiStatusFileId,
-            isPremium: isAccount ? false : (headerPeer?.isPremium ?? false),
+            isPremium: !isAccount && RGLocalPremiumSettings.isPremiumForProfile(headerPeer, accountPeerId: context.account.peerId),
             isPremiumEnabled: !premiumConfiguration.isPremiumDisabled,
             isOwnPeer: isAccount,
             isSuspiciousPeer: false,

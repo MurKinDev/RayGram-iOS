@@ -25,7 +25,7 @@ func markMentionsSeenInteractively(transaction: Transaction, ids: [MessageId]) {
                     return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init), authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
                 })
 
-                transaction.setPendingMessageAction(type: .consumeUnseenPersonalMessage, id: id, action: ConsumePersonalMessageAction())
+                rgRecordMentionRead(transaction: transaction, id: id)
             }
         }
     }
@@ -118,6 +118,7 @@ private func messageCounterReadAllMaxId(transaction: Transaction, peerId: PeerId
 /// race the counters world found).
 /// The clear's window is noted too (`messageCounterClearWindow`).
 func acknowledgeMessageCounterRead(transaction: Transaction, id: MessageId) {
+    transaction.setPendingMessageAction(type: .rgLocalMentionRead, id: id, action: nil)
     let threadId = transaction.getMessage(id)?.threadId
     let now = messageCounterClearClock()
     for key in transaction.getMessageCounterKeys(peerId: id.peerId) where key.threadId == nil || key.threadId == threadId {
@@ -128,6 +129,7 @@ func acknowledgeMessageCounterRead(transaction: Transaction, id: MessageId) {
 
 func confirmMessageCounterReadAll(transaction: Transaction, key: MessageCounterKey, version: Int32?) {
     if let version, transaction.getMessageCounterVersion(key) == version {
+        rgClearKeptMentions(transaction: transaction, key: key)
         transaction.setMessageCounterConfirmed(key, confirmed: true)
     }
     // As a message's read acknowledged: an answer taken before the server read all is raced, of this key and of the keys

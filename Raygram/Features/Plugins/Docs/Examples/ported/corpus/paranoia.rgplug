@@ -1,0 +1,59 @@
+# @language python
+# @permissions composer, send, ui
+from raygram import BasePlugin, rg
+
+__id__ = "org.example.port.paranoia"
+__name__ = "Paranoia"
+__version__ = "1.2.0"
+__author__ = "@scorpiovn_sc"
+__description__ = "Prevents accidental sending of non-existent dot commands: cancels a message starting with «.» and asks for confirmation, then sends it via the confirmed Telegram send primitive. iOS port of the exteraGram plugin using spawn + native confirm."
+
+
+class ParanoiaPlugin(BasePlugin):
+    def _t(self, ru, en):
+        return ru if str(rg.utils.language()).lower().startswith("ru") else en
+
+    def on_plugin_load(self):
+        self._pending = None
+
+    def on_will_send_text(self, event):
+        text = event.get("text", "")
+        if not isinstance(text, str) or not text.startswith("."):
+            return None
+        stripped = text.lstrip(".")
+        if not stripped or not stripped.strip():
+            return None
+        if self._pending is not None:
+            return None
+        self._pending = {
+            "peer": event.get("peerId") or event.get("dialogId"),
+            "text": text,
+        }
+        rg.utils.spawn(self._confirm_pending)
+        return {"cancel": True}
+
+    async def _confirm_pending(self):
+        pending = self._pending
+        if not pending:
+            return
+        peer = pending.get("peer")
+        text = pending.get("text", "")
+        try:
+            if not peer:
+                return
+            confirmed = await rg.ui.confirm({
+                "title": "Paranoia",
+                "message": self._t(
+                    "Предотвращена случайная отправка несуществующей команды. Отправить?",
+                    "Accidental sending of a non-existent command was prevented. Send anyway?",
+                ),
+                "confirmText": self._t("Да", "Yes"),
+                "cancelText": self._t("Отмена", "Cancel"),
+                "destructive": False,
+            })
+            if confirmed:
+                await rg.telegram.sendMessage(str(peer), text, {})
+        except Exception as error:
+            await rg.ui.bulletin("Paranoia: " + str(error))
+        finally:
+            self._pending = None

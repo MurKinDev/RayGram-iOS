@@ -92,7 +92,7 @@ func _internal_installInteractiveReadMessagesAction(postbox: Postbox, stateManag
             })
             
             if consumeMessageIds.contains(id) {
-                transaction.setPendingMessageAction(type: .consumeUnseenPersonalMessage, id: id, action: ConsumePersonalMessageAction())
+                rgRecordMentionRead(transaction: transaction, id: id)
             }
             if readReactionOrPollVotesIds.contains(id) {
                 transaction.setPendingMessageAction(type: .readReactionOrPollVote, id: id, action: ReadReactionAction())

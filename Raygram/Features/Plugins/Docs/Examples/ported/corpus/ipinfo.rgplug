@@ -1,0 +1,118 @@
+# @language python
+# @permissions composer, send, network
+from raygram import BasePlugin, rg, fetch
+import json
+
+__id__ = "org.example.port.ipinfo"
+__name__ = "IP Info"
+__version__ = "23.0.0"
+__author__ = "DeCoded"
+__description__ = "Fetches geolocation and network info for an IP address using /ip <address>. iOS port uses spawn + async fetch + Telegram markdown send instead of requests/markdown_utils/TLRPC."
+
+COMMAND_NAME = "/ip"
+API_URL_TEMPLATE = "https://ipinfo.info/ip_api.php?ip={ip}"
+
+BLACKLISTED_KEYS = {"geoname_id", "country_flag", "country_flag_emoji_unicode", "is_eu", "languages"}
+
+EMOJI_MAP = {
+    "ip": "🌐", "hostname": "🖥️", "type": "🏷️", "continent_code": "🗺️",
+    "continent_name": "🗺️", "country_code": "🌍", "country_name": "🌍",
+    "region_code": "📍", "region_name": "📍", "city": "🏙️", "zip": "📮",
+    "latitude": "↕️", "longitude": "↔️", "calling_code": "📞",
+    "capital": "🏛️", "id": "🆔", "current_time": "🕰️", "gmt_offset": "⏳",
+    "code": "🔢", "is_daylight_saving": "☀️", "name": "✍️", "plural": "✍️",
+    "symbol": "💲", "symbol_native": "💲", "asn": "🔗", "isp": "📡",
+    "organization_type": "🏢", "isic_code": "📈", "naics_code": "📈",
+    "is_proxy": "🛡️", "is_crawler": "🕷️", "is_tor": "🧅", "threat_level": "⚠️",
+}
+DEFAULT_EMOJI = "🔹"
+
+
+class IPInfoPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._pending = None
+
+    def on_will_send_text(self, event):
+        text = event.get("text", "")
+        if not isinstance(text, str):
+            return None
+        stripped = text.strip()
+        if not stripped.startswith(COMMAND_NAME + " "):
+            return None
+        parts = stripped.split()
+        if len(parts) != 2:
+            return {"cancel": True}
+        self._pending = {"ip": parts[1], "peer": event.get("peerId") or event.get("dialogId")}
+        rg.utils.spawn(self._process_pending)
+        return {"cancel": True}
+
+    def _valid_ip(self, value):
+        if "." in value and ":" not in value:
+            parts = value.split(".")
+            return len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts)
+        if ":" in value:
+            return len(value) <= 45 and all(ch in "0123456789abcdefABCDEF:" for ch in value) and value.count("::") <= 1
+        return False
+
+    def _format_value(self, value):
+        if value is None:
+            return "`null`"
+        if isinstance(value, bool):
+            return "`True`" if value else "`False`"
+        return "`" + str(value) + "`"
+
+    def _build_tree(self, data, prefix):
+        lines = []
+        items = list(data.items())
+        for index, (key, value) in enumerate(items):
+            if key in BLACKLISTED_KEYS:
+                continue
+            is_last = index == len(items) - 1
+            connector = "└── " if is_last else "├── "
+            line_prefix = prefix + connector
+            emoji = EMOJI_MAP.get(key, DEFAULT_EMOJI)
+            title = str(key).replace("_", " ").title()
+            if isinstance(value, dict):
+                lines.append(line_prefix + emoji + " *" + title + "*")
+                child_prefix = prefix + ("    " if is_last else "│   ")
+                lines.extend(self._build_tree(value, child_prefix))
+            else:
+                lines.append(line_prefix + emoji + " *" + title + "*: " + self._format_value(value))
+        return lines
+
+    def _format(self, data):
+        header = "*IP Information for: `" + str(data.get("ip", "N/A")) + "`*"
+        location = data.get("location")
+        flag = location.get("country_flag_emoji") if isinstance(location, dict) else None
+        if flag:
+            header += " " + str(flag)
+        return "\n".join([header] + self._build_tree(data, ""))
+
+    async def _process_pending(self):
+        pending = self._pending
+        self._pending = None
+        if not pending:
+            return
+        peer = pending.get("peer")
+        ip = pending.get("ip", "")
+        if not peer:
+            return
+        try:
+            if not self._valid_ip(ip):
+                await rg.telegram.sendMessage(str(peer), "*IP Info Error:*\nInvalid IP address format: `" + ip + "`", {"parseMode": "markdown"})
+                return
+            url = API_URL_TEMPLATE.format(ip=ip)
+            response = await fetch(url, {
+                "method": "GET",
+                "headers": {"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                "timeout": 15,
+            })
+            if not response.ok:
+                raise RuntimeError("HTTP " + str(response.status))
+            data = json.loads(await response.text())
+            if not isinstance(data, dict) or not data:
+                raise RuntimeError("invalid response")
+            text = self._format(data)
+            await rg.telegram.sendMessage(str(peer), text, {"parseMode": "markdown"})
+        except Exception as error:
+            await rg.telegram.sendMessage(str(peer), "*IP Info Error:*\nFailed to retrieve information.\n`Reason: " + type(error).__name__ + "`", {"parseMode": "markdown"})

@@ -24,7 +24,7 @@ extension ChatListV2Screen {
     /// The folders' subscription: the tabs, the pages' order and definitions, the premium limit.
     func reloadFolders() -> Disposable {
         let accountPeerId = self.context.account.peerId
-        var filterItems = chatListFilterItems(context: self.context)
+        var filterItems = rgChatListFilterItemsWithTabChanges(chatListFilterItems(context: self.context), context: self.context)
         if ChatListV2DebugSwitches.fakeFolders {
             filterItems = filterItems
             |> map { count, items -> (Int, [(ChatListFilter, Int, Bool)]) in
@@ -121,7 +121,7 @@ extension ChatListV2Screen {
 
     /// The header's panels (`ChatListControllerNode.updateNavigationBar`, CLCN:1619-1783): the folder tabs when there is
     /// more than one folder.
-    func headerPanels(isTablet: Bool) -> AnyComponent<Empty>? {
+    func headerPanels(tabs: AnyComponent<Empty>?) -> AnyComponent<Empty>? {
         let presentationData = self.presentationData
         // The notice, the player and live locations (CLCN:1519-1617), on every list.
         var panels: [HeaderPanelContainerComponent.Panel] = []
@@ -139,8 +139,6 @@ extension ChatListV2Screen {
                             return
                         }
                         switch notice {
-                        case let .sgUrl(id, _, _, url, needAuth, permanent):
-                            self.shared.currentPageData.interactionHost.interaction?.openSGAnnouncement(id, url, needAuth, permanent)
                         case .clearStorage:
                             self.shared.currentPageData.interactionHost.interaction?.openStorageManagement()
                         case .setupPassword:
@@ -226,16 +224,34 @@ extension ChatListV2Screen {
             )
         }
 
-        guard let folders = self.shared.folders, folders.tabEntries.count > 1 else {
-            if panels.isEmpty {
-                return nil
-            }
-            return AnyComponent(HeaderPanelContainerComponent(
-                theme: presentationData.theme,
-                tabs: nil,
-                panels: panels
-            ))
+        if self.isUnreadOnly, let folders = self.shared.folders, folders.tabEntries.count > 1 {
+            panels.insert(HeaderPanelContainerComponent.Panel(
+                key: "unreadOnly",
+                orderIndex: -1,
+                component: AnyComponent(ChatListUnreadOnlyPanelComponent(
+                    theme: presentationData.theme,
+                    strings: presentationData.strings,
+                    action: { [weak self] in
+                        self?.setIsUnreadOnly(false)
+                    }
+                ))
+            ), at: 0)
         }
+        if tabs == nil && panels.isEmpty {
+            return nil
+        }
+        return AnyComponent(HeaderPanelContainerComponent(
+            theme: presentationData.theme,
+            tabs: tabs,
+            panels: panels
+        ))
+    }
+
+    func folderTabs(isTablet: Bool) -> AnyComponent<Empty>? {
+        guard let folders = self.shared.folders, folders.tabEntries.count > 1 else {
+            return nil
+        }
+        let presentationData = self.presentationData
         let selectedTab: HorizontalTabsComponent.Tab.Id
         switch self.shared.selectedFolder {
         case .all:
@@ -245,7 +261,7 @@ extension ChatListV2Screen {
         }
         let isEditing = self.isReorderingFolders || (self.shared.currentPageData.interactionHost.currentState.editing && !self.didBeginSelectingChatsWhileEditing)
 
-        let tabs = AnyComponent(HorizontalTabsComponent(
+        return AnyComponent(HorizontalTabsComponent(
             context: self.context,
             theme: presentationData.theme,
             tabs: folders.tabEntries.map { entry -> HorizontalTabsComponent.Tab in
@@ -301,24 +317,6 @@ extension ChatListV2Screen {
             selectedTab: selectedTab,
             isEditing: isEditing,
             liftWhileSwitching: !isTablet
-        ))
-        if self.isUnreadOnly {
-            panels.insert(HeaderPanelContainerComponent.Panel(
-                key: "unreadOnly",
-                orderIndex: -1,
-                component: AnyComponent(ChatListUnreadOnlyPanelComponent(
-                    theme: presentationData.theme,
-                    strings: presentationData.strings,
-                    action: { [weak self] in
-                        self?.setIsUnreadOnly(false)
-                    }
-                ))
-            ), at: 0)
-        }
-        return AnyComponent(HeaderPanelContainerComponent(
-            theme: presentationData.theme,
-            tabs: tabs,
-            panels: panels
         ))
     }
 

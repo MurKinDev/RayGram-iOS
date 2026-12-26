@@ -134,6 +134,7 @@ private func writeServerMessageCounter(transaction: Transaction, key: MessageCou
         transaction.setMessageCounterConfirmed(key, confirmed: false)
         return
     }
+    let count = rgVisibleCounterCount(transaction: transaction, key: key, serverCount: count)
     if case .page = kind, let stats = transaction.getMessageCounterStats(key), stats.count == count {
         transaction.setMessageCounterConfirmed(key, confirmed: true)
     } else {

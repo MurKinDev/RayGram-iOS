@@ -133,7 +133,8 @@ struct RGMenuEntry: ItemListNodeEntry {
         case let .topView(content, text):
             return RGTopViewItem(context: self.menuContext.context, theme: theme, content: content, text: text, sectionId: self.section)
         case let .search(text, placeholder):
-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: ""), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), returnKeyType: .search, clearType: .always, sectionId: self.section, textUpdated: { value in
+            let searchIcon = rgMenuIcon(.bundle("Components/Search Bar/Loupe"), color: theme.rootController.navigationSearchBar.inputIconColor)
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: ""), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), returnKeyType: .search, clearType: .always, icon: searchIcon, sectionId: self.section, textUpdated: { value in
                 arguments.queryUpdated(value)
             }, action: {
                 arguments.dismissInput()

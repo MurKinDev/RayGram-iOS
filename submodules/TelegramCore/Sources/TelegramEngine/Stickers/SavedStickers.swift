@@ -28,25 +28,13 @@ public struct SavedStickerUpdateResult {
 
 func _internal_saveStickerWithResult(postbox: Postbox, network: Network, accountPeerId: PeerId, file: TelegramMediaFile) -> Signal<SavedStickerUpdateResult, AddSavedStickerError> {
     return postbox.transaction { transaction -> Signal<SavedStickerUpdateResult, AddSavedStickerError> in
-        let isPremium = transaction.getPeer(accountPeerId)?.isPremium ?? false
-        let items = transaction.getOrderedListItems(collectionId: Namespaces.OrderedItemList.CloudSavedStickers)
-
+        // Only the server entitlement determines how many favorites Telegram will retain.
+        let isPremium = (transaction.getPeer(accountPeerId) as? TelegramUser)?.flags.contains(.isPremium) ?? false
         let appConfiguration = transaction.getPreferencesEntry(key: PreferencesKeys.appConfiguration)?.get(AppConfiguration.self) ?? .defaultValue
-        let limitsConfiguration = UserLimitsConfiguration(appConfiguration: appConfiguration, isPremium: false)
-        let premiumLimitsConfiguration = UserLimitsConfiguration(appConfiguration: appConfiguration, isPremium: true)
-
-        let result: SavedStickerResult
-        if isPremium && items.count >= premiumLimitsConfiguration.maxFavedStickerCount {
-            result = .limitExceeded(premiumLimitsConfiguration.maxFavedStickerCount, premiumLimitsConfiguration.maxFavedStickerCount)
-        } else if !isPremium && items.count >= limitsConfiguration.maxFavedStickerCount {
-            result = .limitExceeded(limitsConfiguration.maxFavedStickerCount, premiumLimitsConfiguration.maxFavedStickerCount)
-        } else {
-            result = .generic
-        }
-
-        return addSavedStickerWithResult(postbox: postbox, network: network, file: file, limit: Int(isPremium ? premiumLimitsConfiguration.maxFavedStickerCount : limitsConfiguration.maxFavedStickerCount))
+        let cloudLimit = UserLimitsConfiguration(appConfiguration: appConfiguration, isPremium: isPremium, includeLocalPremium: false).maxFavedStickerCount
+        return addSavedStickerWithResult(postbox: postbox, network: network, file: file, limit: Int(cloudLimit))
         |> map { locallyApplied in
-            return SavedStickerUpdateResult(result: result, locallyApplied: locallyApplied)
+            return SavedStickerUpdateResult(result: .generic, locallyApplied: locallyApplied)
         }
     }
     |> castError(AddSavedStickerError.self)

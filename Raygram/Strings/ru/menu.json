@@ -86,7 +86,7 @@
   "menu.root.footer": "RayGram {version}",
   "menu.root.links": "Ссылки",
   "menu.root.searchPlaceholder": "Поиск по настройкам",
-  "menu.root.version": "Версия {version}",
+  "menu.root.version": "Версия: {version}",
   "menu.search.noResults": "Ничего не найдено. Попробуйте другое слово.",
   "menu.section.messages.chats": "Чаты",
   "menu.section.privacy.rayMode": "Режим призрака",

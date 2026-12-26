@@ -31,6 +31,7 @@ swift_library(
         "//Raygram/Features/TikTok:RGTikTok",
         "//Raygram/Features/LocalPremium:RGLocalPremium",
         "//Raygram/Features/Plugins:RGPlugins",
+        "//Raygram/Features/RGRayAgent:RGRayAgent",
     ],
     visibility = [
         "//visibility:public",

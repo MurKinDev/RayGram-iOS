@@ -322,7 +322,9 @@ extension ChatListV2Screen {
             }
             
             if let sourceView {
-                let controller = makeContextController(presentationData: self.presentationData, source: .reference(ChatListV2HeaderBarContextReferenceContentSource(controller: self, sourceView: sourceView)), items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
+                let atBottom = (self.componentView?.headerHost?.bottomFolderStrip.reservedHeight ?? 0.0) > 0.0
+                let source = ChatListV2HeaderBarContextReferenceContentSource(sourceView: sourceView, atBottom: atBottom)
+                let controller = makeContextController(presentationData: self.presentationData, source: .reference(source), items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
                 self.context.sharedContext.mainWindow?.presentInGlobalOverlay(controller)
             }
         })
@@ -569,22 +571,23 @@ extension ChatListV2Screen {
 
 /// The tab menu's anchor (CLC: `ChatListHeaderBarContextReferenceContentSource`).
 final class ChatListV2HeaderBarContextReferenceContentSource: ContextReferenceContentSource {
-    let keepInPlace: Bool = true
+    let keepInPlace: Bool
     let actionsHorizontalAlignment: ContextActionsHorizontalAlignment = .center
 
-    private let controller: ViewController
     private let sourceView: ContextExtractedContentContainingView
+    private let atBottom: Bool
 
-    init(controller: ViewController, sourceView: ContextExtractedContentContainingView) {
-        self.controller = controller
+    init(sourceView: ContextExtractedContentContainingView, atBottom: Bool) {
         self.sourceView = sourceView
+        self.atBottom = atBottom
+        self.keepInPlace = !atBottom
     }
 
     func transitionInfo() -> ContextControllerReferenceViewInfo? {
         return ContextControllerReferenceViewInfo(
             referenceView: self.sourceView.contentView,
             contentAreaInScreenSpace: mainWindowScreenBounds,
-            actionsPosition: .bottom
+            actionsPosition: self.atBottom ? .top : .bottom
         )
     }
 }

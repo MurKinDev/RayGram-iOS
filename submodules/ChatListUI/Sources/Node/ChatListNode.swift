@@ -1,6 +1,4 @@
 // MARK: Swiftgram
-import RGAPIToken
-import RGAPIWebSettings
 //
 import Foundation
 import UIKit
@@ -105,7 +103,6 @@ public final class ChatListNodeInteraction {
     }
     
     let activateSearch: () -> Void
-    public let openSGAnnouncement: (String, String, Bool, Bool) -> Void // MARK: Swiftgram
     let peerSelected: (EnginePeer, EnginePeer?, Int64?, ChatListNodeEntryPromoInfo?, Bool) -> Void
     let disabledPeerSelected: (EnginePeer, Int64?, ChatListDisabledPeerReason) -> Void
     let togglePeerSelected: (EnginePeer, Int64?) -> Void
@@ -172,7 +169,6 @@ public final class ChatListNodeInteraction {
         animationCache: AnimationCache,
         animationRenderer: MultiAnimationRenderer,
         activateSearch: @escaping () -> Void,
-        openSGAnnouncement: @escaping (String, String, Bool, Bool) -> Void = { _, _, _, _ in }, // MARK: Swiftgram
         peerSelected: @escaping (EnginePeer, EnginePeer?, Int64?, ChatListNodeEntryPromoInfo?, Bool) -> Void,
         disabledPeerSelected: @escaping (EnginePeer, Int64?, ChatListDisabledPeerReason) -> Void,
         togglePeerSelected: @escaping (EnginePeer, Int64?) -> Void,
@@ -221,7 +217,6 @@ public final class ChatListNodeInteraction {
         openUrl: @escaping (String) -> Void
     ) {
         self.activateSearch = activateSearch
-        self.openSGAnnouncement = openSGAnnouncement // MARK: Swiftgram
         self.peerSelected = peerSelected
         self.disabledPeerSelected = disabledPeerSelected
         self.togglePeerSelected = togglePeerSelected
@@ -548,6 +543,8 @@ private func chatListPeerSelectionDisabledReason(isForum: Bool, isCommunity: Boo
 private func mappedInsertEntries(context: AccountContext, nodeInteraction: ChatListNodeInteraction, location: ChatListControllerLocation, isPremium: Bool, filterData: ChatListItemFilterData?, chatListFilters: [ChatListFilter]?, mode: ChatListNodeMode, isPeerEnabled: ((EnginePeer) -> Bool)?, entries: [ChatListNodeViewTransitionInsertEntry], presentationData: ChatListPresentationData) -> [ListViewInsertItem] {
     return entries.map { entry -> ListViewInsertItem in
         switch entry.entry {
+        case let .rayAssistant(status, data):
+            return ListViewInsertItem(index: entry.index, previousIndex: entry.previousIndex, item: rgAssistantRow(context: context, data: data, status: status), directionHint: entry.directionHint)
         case .HeaderEntry:
             return ListViewInsertItem(index: entry.index, previousIndex: entry.previousIndex, item: ChatListEmptyHeaderItem(), directionHint: entry.directionHint)
         case let .AdditionalCategory(_, id, title, image, appearance, selected, presentationData):
@@ -1278,6 +1275,8 @@ private func mappedUpdateEntries(context: AccountContext, nodeInteraction: ChatL
                 return ListViewUpdateItem(index: entry.index, previousIndex: entry.previousIndex, item: ChatListSectionHeaderItem(theme: presentationData.theme, strings: presentationData.strings, hide: displayHide ? {
                     hideChatListContacts(context: context)
                 } : nil), directionHint: entry.directionHint)
+            case let .rayAssistant(status, data):
+                return ListViewUpdateItem(index: entry.index, previousIndex: entry.previousIndex, item: rgAssistantRow(context: context, data: data, status: status), directionHint: entry.directionHint)
             case .HeaderEntry:
                 return ListViewUpdateItem(index: entry.index, previousIndex: entry.previousIndex, item: ChatListEmptyHeaderItem(), directionHint: entry.directionHint)
             case let .TopPeer(_, topPeer):
@@ -1430,7 +1429,7 @@ public func chatListNodeEmptyState(entries: [ChatListNodeEntry], isLoading viewI
                 } else {
                     break loop
                 }
-            case .ArchiveIntro, .EmptyIntro, .SectionHeader, .HeaderEntry, .AdditionalCategory, .TopPeer:
+            case .rayAssistant, .ArchiveIntro, .EmptyIntro, .SectionHeader, .HeaderEntry, .AdditionalCategory, .TopPeer:
                 break
             }
         }
@@ -1514,7 +1513,7 @@ public final class ChatListNode: ListViewImpl {
                     return nil
                 case let .PeerId(value):
                     return EnginePeer.Id(value)
-                case .ThreadId, .GroupId, .ContactId, .ArchiveIntro, .EmptyIntro, .SectionHeader, .Notice, .additionalCategory, .TopPeer:
+                case .rayAssistant, .ThreadId, .GroupId, .ContactId, .ArchiveIntro, .EmptyIntro, .SectionHeader, .Notice, .additionalCategory, .TopPeer:
                     return nil
                 }
             }
@@ -1730,31 +1729,6 @@ public final class ChatListNode: ListViewImpl {
         let nodeInteraction = ChatListNodeInteraction(context: context, animationCache: self.animationCache, animationRenderer: self.animationRenderer, activateSearch: { [weak self] in
             if let strongSelf = self, let activateSearch = strongSelf.activateSearch {
                 activateSearch()
-            }
-        }, /* MARK: Swiftgram */ openSGAnnouncement: { [weak self] announcementId, url, needAuth, permanent in
-            if let strongSelf = self {
-                if needAuth {
-                    let _ = (getSGSettingsURL(context: strongSelf.context, url: url)
-                             |> deliverOnMainQueue).start(next: { [weak self] url in
-                        guard let strongSelf = self else {
-                            return
-                        }
-                        strongSelf.context.sharedContext.openExternalUrl(context: strongSelf.context, urlContext: .generic, url: url, forceExternal: false, presentationData: strongSelf.context.sharedContext.currentPresentationData.with { $0 }, navigationController: strongSelf.getNavigationController?(), dismissInput: {})
-                    })
-                } else {
-                    Queue.mainQueue().async {
-                        strongSelf.context.sharedContext.openExternalUrl(context: strongSelf.context, urlContext: .generic, url: url, forceExternal: false, presentationData: strongSelf.context.sharedContext.currentPresentationData.with { $0 }, navigationController: strongSelf.getNavigationController?(), dismissInput: {})
-                    }
-                    
-                }
-                if !permanent {
-                    Queue.mainQueue().after(0.6) { [weak self] in
-                        if let strongSelf = self {
-                            dismissSGProvidedSuggestion(suggestionId: announcementId)
-                            postSGWebSettingsInteractivelly(context: strongSelf.context, data: ["skip_announcement_id": announcementId])
-                        }
-                    }
-                }
             }
         }, /* MARK: Swiftgram */ peerSelected: { [weak self] peer, _, threadId, promoInfo, _ in
             if let strongSelf = self, let peerSelected = strongSelf.peerSelected {
@@ -2525,18 +2499,26 @@ public final class ChatListNode: ListViewImpl {
         }
         |> distinctUntilChanged
         
+        let assistantStatus: Signal<String?, NoError>
+        if case .chatList = mode, location == .chatList(groupId: .root), chatListFilter == nil, !isSideList,
+           let provider = RGChatListHooks.assistantStatus.handlers.first {
+            assistantStatus = provider(context)
+        } else {
+            assistantStatus = .single(nil)
+        }
         let chatListNodeViewTransition = combineLatest(queue: viewProcessingQueue,
             hideArchivedFolderByDefault,
             displayArchiveIntro,
             storageInfo,
             savedMessagesPeer,
             chatListViewUpdate,
-            self.statePromise.get(),
+            combineLatest(self.statePromise.get(), assistantStatus),
             contacts,
             chatListFilters,
             accountIsPremium
         )
-        |> mapToQueue { (hideArchivedFolderByDefault, displayArchiveIntro, storageInfo, savedMessagesPeer, updateAndFilter, state, contacts, chatListFilters, accountIsPremiumAndPeer: ChatListNodeAccountPeerState) -> Signal<ChatListNodeListViewTransition, NoError> in
+        |> mapToQueue { (hideArchivedFolderByDefault, displayArchiveIntro, storageInfo, savedMessagesPeer, updateAndFilter, stateAndAssistant, contacts, chatListFilters, accountIsPremiumAndPeer: ChatListNodeAccountPeerState) -> Signal<ChatListNodeListViewTransition, NoError> in
+            let (state, assistant) = stateAndAssistant
             let (update, filter) = updateAndFilter
             let accountIsPremium = accountIsPremiumAndPeer.isPremium
             
@@ -2845,6 +2827,15 @@ public final class ChatListNode: ListViewImpl {
                 entries = [.HeaderEntry]
             }
             
+            if let assistant, filter == nil, !update.list.hasLater, !state.editing, !isLoading {
+                let position = entries.firstIndex(where: { entry in
+                    switch entry {
+                    case .GroupReferenceEntry, .HeaderEntry: return true
+                    default: return false
+                    }
+                }) ?? entries.count
+                entries.insert(.rayAssistant(assistant, state.presentationData), at: position)
+            }
             let processedView = ChatListNodeView(originalList: update.list, filteredEntries: entries, isLoading: isLoading, filter: filter)
             let previousView = previousView.swap(processedView)
             let previousState = previousState.swap(state)

@@ -123,7 +123,7 @@ private struct RGPluginListEntry: ItemListNodeEntry {
         case let .header(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .text(text):
-            return ItemListMultilineTextItem(presentationData: presentationData, text: text, enabledEntityTypes: [], sectionId: self.section, style: .blocks)
+            return ItemListMultilineTextItem(presentationData: presentationData, text: text, enabledEntityTypes: [], systemStyle: .glass, sectionId: self.section, style: .blocks)
         case let .action(title, destructive, enabled):
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: enabled ? (destructive ? .destructive : .generic) : .disabled, alignment: .natural, sectionId: self.section, style: .blocks, action: { tap() })
         case let .disclosure(title, value, subtitle, icon, enabled, accent, destructive):
@@ -177,6 +177,10 @@ func rgPluginMetadataRows(_ metadata: RGPluginMetadata, in model: inout RGPlugin
         model.add("metadata.description", 0, .text(metadata.description))
     }
     model.add("metadata.id", 0, .disclosure(title: "ID", value: metadata.id))
+    model.add("metadata.language", 0, .disclosure(title: RGPluginStrings.language, value: metadata.isPython ? "Python (Brython)" : "JavaScript"))
+    if metadata.isPython {
+        model.add("metadata.python", 0, .text(RGPluginStrings.pythonNote))
+    }
     model.add("metadata.version", 0, .disclosure(title: RGPluginStrings.version, value: metadata.version))
     if !metadata.author.isEmpty {
         model.add("metadata.author", 0, .disclosure(title: RGPluginStrings.author, value: metadata.author))

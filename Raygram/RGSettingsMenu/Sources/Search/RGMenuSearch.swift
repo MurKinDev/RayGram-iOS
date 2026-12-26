@@ -6,12 +6,13 @@ import AccountContext
 import RGCore
 
 /// One searchable place in the menu: a category, a tab or a row.
-struct RGMenuSearchEntry {
+struct RGMenuSearchEntry: RGMenuSearchable {
     let id: String
     let title: String
     /// «Категория › Вкладка» (without «RayGram» and without the title itself).
     let path: [String]
     let keywords: [String]
+    let subtitle: String?
     let icon: RGMenuIcon?
     let target: RGMenuScreenID
     let focusRowId: String?
@@ -40,7 +41,7 @@ public func rgSettingsSearchItems(context: AccountContext) -> [RGMenuSearchItem]
             id: "raygram." + entry.id,
             title: entry.title,
             breadcrumbs: [appName] + entry.path,
-            keywords: entry.keywords,
+            keywords: entry.keywords + [entry.subtitle].compactMap { $0 },
             open: { context, push in
                 rgMenuWithAccess(.screen(target), path: rgMenuScreenPathIds(target), context: context, perform: {
                     guard let controller = rgMakeMenuScreen(context: context, screen: target, focusRowId: focusRowId) else {
@@ -112,30 +113,28 @@ func rgMenuSearchIndex(menuContext: RGMenuContext) -> [RGMenuSearchEntry] {
                     guard let tab = storage.tabs[tabId] else {
                         continue
                     }
-                    var keywords = row.searchKeywords()
-                    keywords.append(contentsOf: tab.searchKeywords())
-                    if let subtitle = row.subtitle?() {
-                        keywords.append(subtitle)
-                    }
-                    result.append(RGMenuSearchEntry(id: "tab." + tabId.rawValue, title: tab.title(), path: path, keywords: keywords, icon: row.icon, target: .tab(tabId), focusRowId: nil))
+                    let subtitle = row.subtitle?()
+                    // The built-in tabs also register their description as a keyword.
+                    let keywords = (row.searchKeywords() + tab.searchKeywords()).filter { $0 != subtitle }
+                    result.append(RGMenuSearchEntry(id: "tab." + tabId.rawValue, title: tab.title(), path: path, keywords: keywords, subtitle: subtitle, icon: row.icon, target: .tab(tabId), focusRowId: nil))
                     visit(screen: .tab(tabId), depth: depth + 1)
                 case .preview:
                     continue
                 case let .expandableGroup(_, children), let .expandableList(children, _):
                     let title = row.title()
-                    result.append(RGMenuSearchEntry(id: row.id, title: title, path: path, keywords: rgRowKeywords(row), icon: row.icon, target: screen, focusRowId: row.id))
+                    result.append(RGMenuSearchEntry(id: row.id, title: title, path: path, keywords: row.searchKeywords(), subtitle: row.subtitle?(), icon: row.icon, target: screen, focusRowId: row.id))
                     for child in children {
                         if let isVisible = child.isVisible, !isVisible(menuContext) {
                             continue
                         }
-                        result.append(RGMenuSearchEntry(id: child.id, title: child.title(), path: path + [title], keywords: rgRowKeywords(child), icon: row.icon, target: screen, focusRowId: child.id))
+                        result.append(RGMenuSearchEntry(id: child.id, title: child.title(), path: path + [title], keywords: child.searchKeywords(), subtitle: child.subtitle?(), icon: row.icon, target: screen, focusRowId: child.id))
                     }
                 default:
                     let title = row.title()
                     if title.isEmpty {
                         continue
                     }
-                    result.append(RGMenuSearchEntry(id: row.id, title: title, path: path, keywords: rgRowKeywords(row), icon: row.icon, target: screen, focusRowId: row.id))
+                    result.append(RGMenuSearchEntry(id: row.id, title: title, path: path, keywords: row.searchKeywords(), subtitle: row.subtitle?(), icon: row.icon, target: screen, focusRowId: row.id))
                 }
             }
         }
@@ -145,53 +144,12 @@ func rgMenuSearchIndex(menuContext: RGMenuContext) -> [RGMenuSearchEntry] {
         if !rgMenuScreenHasContent(.category(category), menuContext: menuContext) {
             continue
         }
-        result.append(RGMenuSearchEntry(id: "category." + category.rawValue, title: category.title, path: [], keywords: [category.subtitle], icon: category.icon, target: .category(category), focusRowId: nil))
+        result.append(RGMenuSearchEntry(id: "category." + category.rawValue, title: category.title, path: [], keywords: [], subtitle: category.subtitle, icon: category.icon, target: .category(category), focusRowId: nil))
         visit(screen: .category(category), depth: 0)
     }
     return result
 }
 
-private func rgRowKeywords(_ row: RGMenuRow) -> [String] {
-    var keywords = row.searchKeywords()
-    if let subtitle = row.subtitle?() {
-        keywords.append(subtitle)
-    }
-    return keywords
-}
-
-/// Case- and diacritic-insensitive («черный» finds «Чёрный»); every word of the query must match
-/// somewhere (title, keywords, path). Ranking: title prefix → title contains all → anything else.
 func rgMenuSearch(query: String, menuContext: RGMenuContext) -> [RGMenuSearchEntry] {
-    let words = rgFoldForSearch(query).split(whereSeparator: { $0.isWhitespace }).map(String.init).filter { !$0.isEmpty }
-    if words.isEmpty {
-        return []
-    }
-    var ranked: [(rank: Int, index: Int, entry: RGMenuSearchEntry)] = []
-    for (index, entry) in rgMenuSearchIndex(menuContext: menuContext).enumerated() {
-        let title = rgFoldForSearch(entry.title)
-        let haystack = ([title] + entry.keywords.map(rgFoldForSearch) + entry.path.map(rgFoldForSearch)).joined(separator: " ")
-        if !words.allSatisfy({ haystack.contains($0) }) {
-            continue
-        }
-        let rank: Int
-        if title.hasPrefix(words[0]) || title.contains(" " + words[0]) {
-            rank = 0
-        } else if words.allSatisfy({ title.contains($0) }) {
-            rank = 1
-        } else {
-            rank = 2
-        }
-        ranked.append((rank: rank, index: index, entry: entry))
-    }
-    ranked.sort(by: { lhs, rhs in
-        if lhs.rank != rhs.rank {
-            return lhs.rank < rhs.rank
-        }
-        return lhs.index < rhs.index
-    })
-    return ranked.map { $0.entry }
-}
-
-func rgFoldForSearch(_ string: String) -> String {
-    return string.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).lowercased()
+    return rgRankMenuSearch(query: query, entries: rgMenuSearchIndex(menuContext: menuContext))
 }

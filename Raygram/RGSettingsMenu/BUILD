@@ -79,13 +79,13 @@ swift_library(
     ],
 )
 
-# Host (macOS) tests of the menu model's pure parts: the summary of an expandable row without a master
-# switch (2026-10-27), only Sources/Model/RGMenuGroupCount.swift (Foundation). Run with
+# Host (macOS) tests of the menu model's Foundation-only helpers. Run with
 #   ./build-input/bazel-9.2.0-darwin-arm64 test //Raygram/RGSettingsMenu:RGSettingsMenuModelTests
 swift_test(
     name = "RGSettingsMenuModelTests",
     srcs = [
         "Sources/Model/RGMenuGroupCount.swift",
+        "Sources/Search/RGMenuSearchRanking.swift",
     ] + glob([
         "Tests/**/*.swift",
     ]),

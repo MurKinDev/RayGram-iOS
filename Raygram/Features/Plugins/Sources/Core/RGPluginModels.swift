@@ -1,10 +1,12 @@
 import Foundation
 import CoreFoundation
 
-/// Supported file extensions for RayGram JS plugins.
+/// Plain-text plugin formats. Generic .py and .js files require manual import.
 public enum RGPluginFileFormats {
     public static let primaryExtension = "rgplug"
-    public static let acceptedExtensions: Set<String> = ["rgplug", "rgplugin", "js"]
+    // Legacy exteraGram `.plugin` and generic `.py` require an explicit ID.
+    static let pythonExtensions: Set<String> = ["plugin", "py"]
+    public static let acceptedExtensions = pythonExtensions.union(["rgplug", "rgplugin", "js"])
 
     public static func isSupportedFileName(_ fileName: String) -> Bool {
         let lower = fileName.lowercased()
@@ -18,11 +20,20 @@ public enum RGPluginFileFormats {
     public static func isAutoDetectedChatFileName(_ fileName: String) -> Bool {
         let lower = fileName.lowercased()
         return lower.hasSuffix(".rgplug") || lower.hasSuffix(".rgplugin") || lower.hasSuffix(".rg.js")
+            || lower.hasSuffix(".plugin")
     }
 }
 
 /// Static metadata declared in a plugin's header comments or exported manifest.
 public struct RGPluginMetadata: Codable, Equatable {
+    public enum Language: String, Codable {
+        case javascript, python
+    }
+
+    // Manifests written before Python support have no language field.
+    public var language: Language?
+    var isPython: Bool { self.language == .python }
+    var scriptExtension: String { RGPluginFileFormats.primaryExtension }
     public let id: String
     public var name: String
     public var version: String
@@ -40,8 +51,10 @@ public struct RGPluginMetadata: Codable, Equatable {
         description: String = "",
         minAppVersion: String? = nil,
         icon: String? = nil,
-        permissions: [String] = []
+        permissions: [String] = [],
+        language: Language? = nil
     ) {
+        self.language = language
         self.id = id
         self.name = name
         self.version = version
@@ -355,6 +368,8 @@ public enum RGPluginMenuLocation: String, Equatable {
     case messageContextMenu
     case chatActionMenu
     case sendMenu
+    case mainMenu
+    case drawerMenu
 }
 
 public enum RGPluginMessageMenuPosition: String, Equatable {
@@ -418,6 +433,7 @@ public enum RGPluginHookKind: String, CaseIterable {
     case messageDeleted
     case messageDecoration
     case appEvent
+    case screenshot
 }
 
 public struct RGPluginTextEntityPayload: Equatable {

@@ -1270,6 +1270,11 @@ public final class Transaction {
         return self.postbox?.getPendingMessageAction(type: type, id: id)
     }
 
+    public func getPendingMessageActionIds(type: PendingMessageActionType, peerId: PeerId, namespace: MessageId.Namespace) -> [MessageId] {
+        assert(!self.disposed)
+        return self.postbox?.pendingMessageActionsTable.actionIds(type: type, peerId: peerId, namespace: namespace) ?? []
+    }
+
     public func getPendingMessageActions(type: PendingMessageActionType) -> [PendingMessageActionsEntry] {
         assert(!self.disposed)
         return self.postbox?.pendingMessageActionsTable.getActions(type: type) ?? []

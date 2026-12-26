@@ -146,7 +146,22 @@ public struct RGOpenDocumentRequest {
     }
 }
 
+/// Geometry only. A floating control above the history can share the chat's
+/// wallpaper edge without reading the messages displayed in its header.
+@MainActor
+public protocol RGChatHeaderHost: ChatController {
+    func rgPanelsBottom(in view: UIView) -> CGFloat?
+    @discardableResult
+    func rgUpdateHeaderOverlay(_ panel: UIView, visible: Bool, transition: ContainedViewLayoutTransition) -> Bool
+}
+
 public enum RGChatScreenHooks {
+    /// Resolve scope and the visible title bounds at gesture time, including after thread changes.
+    public static let titlePull = RGHookPoint<(AccountContext, UIView, RGChatHeaderHost, @escaping () -> (ChatLocation, CGRect?)?) -> Void>("chatScreen.titlePull")
+
+    /// Dedicated leading action in the regular chat composer, separate from the character counter.
+    public static let composerAction = RGHookPoint<(AccountContext, ChatLocation, UIView?) -> UIView?>("chatScreen.composerAction")
+
     /// Set once by the app (TelegramUI launch): scrolls a chat to its very first message (loads the
     /// history from the start if needed, with Telegram's loading indicator).
     public static var scrollToStartOfHistory: ((ChatController) -> Void)?

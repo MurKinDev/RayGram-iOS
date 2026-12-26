@@ -44,8 +44,9 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
                             addSynchronizeConsumeMessageContentsOperation(transaction: transaction, messageIds: [message.id])
                         }
                     }
-                } else if let attribute = updatedAttributes[i] as? ConsumablePersonalMentionMessageAttribute, !attribute.consumed {
-                    transaction.setPendingMessageAction(type: .consumeUnseenPersonalMessage, id: messageId, action: ConsumePersonalMessageAction())
+                } else if let attribute = updatedAttributes[i] as? ConsumablePersonalMentionMessageAttribute, !attribute.consumed, !attribute.pending {
+                    updateMessage = true
+                    rgRecordMentionRead(transaction: transaction, id: messageId)
                     updatedAttributes[i] = ConsumablePersonalMentionMessageAttribute(consumed: attribute.consumed, pending: true)
                 }
             }
@@ -172,6 +173,7 @@ func _internal_markReactionsOrPollVotesAsSeenInteractively(postbox: Postbox, mes
 /// secret chat's read only consumes.
 func markMessageContentAsConsumedRemotely(transaction: Transaction, messageId: MessageId, consumeDate: Int32?) {
     if let message = transaction.getMessage(messageId) {
+        transaction.setPendingMessageAction(type: .rgLocalMentionRead, id: messageId, action: nil)
         let clearsReactionsAndVotes = messageId.peerId.namespace != Namespaces.Peer.SecretChat
         var updateMessage = false
         var updatedAttributes = message.attributes

@@ -146,9 +146,9 @@ enum RGSpeechRecognition {
         }
     }
 
-    private static func pass(path: String, locale: Locale) -> Signal<RGSpeechTranscript, RGSpeechError> {
+    static func pass(path: String, locale: Locale, localOnly: Bool = false) -> Signal<RGSpeechTranscript, RGSpeechError> {
         return Signal { subscriber in
-            let pass = RGSpeechPass(path: path, locale: locale, completion: { result in
+            let pass = RGSpeechPass(path: path, locale: locale, localOnly: localOnly, completion: { result in
                 switch result {
                 case let .success(transcript):
                     subscriber.putNext(transcript)
@@ -172,6 +172,8 @@ private final class RGSpeechPass {
 
     private let path: String
     private let locale: Locale
+    private let localOnly: Bool
+    private let cancelled = Atomic<Bool>(value: false)
     private let completion: (Result<RGSpeechTranscript, RGSpeechError>) -> Void
     private let operationQueue: OperationQueue
 
@@ -191,8 +193,9 @@ private final class RGSpeechPass {
     private var confidenceSum: Float = 0.0
     private var confidenceCount = 0
 
-    init(path: String, locale: Locale, completion: @escaping (Result<RGSpeechTranscript, RGSpeechError>) -> Void) {
+    init(path: String, locale: Locale, localOnly: Bool, completion: @escaping (Result<RGSpeechTranscript, RGSpeechError>) -> Void) {
         self.path = path
+        self.localOnly = localOnly
         self.locale = locale
         self.completion = completion
         let operationQueue = OperationQueue()
@@ -208,7 +211,7 @@ private final class RGSpeechPass {
                 return
             }
             self.onDevice = recognizer.supportsOnDeviceRecognition
-            guard self.onDevice || recognizer.isAvailable else {
+            guard self.onDevice || (!self.localOnly && recognizer.isAvailable) else {
                 self.finish(.failure(.unavailable))
                 return
             }
@@ -226,6 +229,7 @@ private final class RGSpeechPass {
     }
 
     func cancel() {
+        _ = self.cancelled.swap(true)
         RGSpeechPass.queue.async {
             self.isFinished = true
             self.task?.cancel()
@@ -270,10 +274,11 @@ private final class RGSpeechPass {
         })
 
         self.currentPieceStart = self.pieceOffset
-        let limit = self.onDevice ? Int.max : Int(RGSpeechRecognition.serverPieceSeconds * RGSpeechRecognition.sampleRate)
+        let limit = self.localOnly ? 180 * 48000 : (self.onDevice ? Int.max : Int(RGSpeechRecognition.serverPieceSeconds * RGSpeechRecognition.sampleRate))
         var fed = 0
         let blockSamples = Int(RGSpeechRecognition.sampleRate)
         while fed < limit {
+            if self.cancelled.with({ $0 }) { return }
             if self.pendingSamples.isEmpty {
                 guard let frame = source.readFrame() else {
                     self.reachedEnd = true
@@ -296,6 +301,14 @@ private final class RGSpeechPass {
             } else {
                 self.pendingSamples = self.pendingSamples.subdata(in: (take * 2) ..< self.pendingSamples.count)
             }
+        }
+        if self.localOnly && fed == limit {
+            guard self.pendingSamples.isEmpty, source.readFrame() == nil else {
+                self.task?.cancel()
+                self.finish(.failure(.failed))
+                return
+            }
+            self.reachedEnd = true
         }
         request.endAudio()
         self.pieceOffset += Double(fed) / RGSpeechRecognition.sampleRate

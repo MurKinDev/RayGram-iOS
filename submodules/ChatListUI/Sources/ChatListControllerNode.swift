@@ -1321,7 +1321,6 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private var tapRecognizer: UITapGestureRecognizer?
     var navigationBar: NavigationBar?
     let navigationBarView = ComponentView<Empty>()
-    let sgFoldersView = ComponentView<Empty>() // MARK: Swiftgram
     weak var controller: ChatListControllerImpl?
     
     private var toolbar: ComponentView<Empty>?
@@ -1604,7 +1603,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.searchDisplayController?.updatePresentationData(presentationData)
     }
     
-    private func updateNavigationBar(layout: ContainerViewLayout, deferScrollApplication: Bool, transition: ComponentTransition) -> (tabs: AnyComponent<Empty>?, navigationHeight: CGFloat, storiesInset: CGFloat) { // MARK: Swiftgram
+    private func updateNavigationBar(layout: ContainerViewLayout, deferScrollApplication: Bool, transition: ComponentTransition) -> (navigationHeight: CGFloat, storiesInset: CGFloat) {
         let headerContent = self.controller?.updateHeaderContent()
         
         var panels: [HeaderPanelContainerComponent.Panel] = []
@@ -1623,8 +1622,6 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                         }
                         switch notice {
                         // MARK: Swiftgram
-                        case let .sgUrl(id, _, _, url, needAuth, permanent):
-                            self.effectiveContainerNode.currentItemNode.interaction?.openSGAnnouncement(id, url, needAuth, permanent)
                         //
                         case .clearStorage:
                             self.effectiveContainerNode.currentItemNode.interaction?.openStorageManagement()
@@ -1877,9 +1874,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 isHidden: self.isSearchDisplayControllerActive != nil || self.inlineStackContainerNode != nil, transition: transition)
             navigationHeaderPanels = AnyComponent(HeaderPanelContainerComponent(
                 theme: self.presentationData.theme,
-                tabs: (self.controller?.tabContainerData?.1 ?? false) ? nil : tabs, // MARK: Swiftgram
+                tabs: tabs,
                 panels: panels,
-                rgTabsHeightOffset: (self.controller?.tabContainerData?.1 ?? false) ? 0.0 : rgChatListFolderStrip(context: self.context).heightOffset // RAY: folder strip height (RGChatListStyleHooks.folderStrip)
+                rgTabsHeightOffset: tabs == nil ? 0.0 : rgChatListFolderStrip(context: self.context).heightOffset // RAY: folder strip height (RGChatListStyleHooks.folderStrip)
             ))
         }
         
@@ -2004,9 +2001,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             }
             transition.setFrame(view: navigationBarComponentView, frame: CGRect(origin: CGPoint(), size: navigationBarSize))
             
-            return (tabs, navigationBarSize.height, 0.0) // MARK: Swiftgram
+            return (navigationBarSize.height, 0.0)
         } else {
-            return (tabs, 0.0, 0.0) // MARK: Swiftgram
+            return (0.0, 0.0)
         }
     }
     
@@ -2119,32 +2116,6 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         
         self.containerLayout = (layout, navigationBarHeight, visualNavigationHeight, cleanNavigationBarHeight, storiesInset)
 
-        // MARK: Swiftgram
-        let sgComponentTransition = ComponentTransition(transition)
-        let sgDisplayTabsAtBottom = self.controller?.tabContainerData?.1 ?? false
-        let sgShouldDisplayBottomFolders = sgDisplayTabsAtBottom && self.isSearchDisplayControllerActive == nil
-        // iPhone Duo: keep folders beside a visible vertical tab bar; otherwise extend into the side strip,
-        // avoiding only a reserved bottom corner.
-        var sgFoldersSideInsets: (left: CGFloat, right: CGFloat) = (0.0, 0.0)
-        if layout.statusBarIsInCorner {
-            if let tabBarController = self.controller?.parent as? TabBarController, !tabBarController.sgIsTabBarHidden, tabBarController.verticalTabBarFrame(for: layout) != nil {
-                sgFoldersSideInsets = (layout.safeInsets.left, layout.safeInsets.right)
-            } else {
-                sgFoldersSideInsets = layout.bottomEdgeSideInsets()
-            }
-        }
-        let sgFoldersSize = self.sgFoldersView.update(
-            transition: sgComponentTransition,
-            component: AnyComponent(HeaderPanelContainerComponent(
-                theme: self.presentationData.theme,
-                tabs: navigationBarLayout.tabs,
-                panels: []
-            )),
-            environment: {},
-            containerSize: CGSize(width: layout.size.width - sgFoldersSideInsets.left - sgFoldersSideInsets.right, height: layout.size.height)
-        )
-        //
-        
         var insets = layout.insets(options: [.input])
         insets.top += navigationBarHeight
         insets.left += layout.safeInsets.left
@@ -2257,12 +2228,6 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             }
         }
 
-        // MARK: Swiftgram
-        if sgShouldDisplayBottomFolders && sgFoldersSize.height > 0.0 {
-            insets.bottom += sgFoldersSize.height + 16.0 + 8.0
-        }
-        //
-        
         var childrenLayout = layout
         childrenLayout.intrinsicInsets = UIEdgeInsets(top: visualNavigationHeight, left: childrenLayout.intrinsicInsets.left, bottom: childrenLayout.intrinsicInsets.bottom, right: childrenLayout.intrinsicInsets.right)
         self.controller?.presentationContext.containerLayoutUpdated(childrenLayout, transition: transition)
@@ -2328,42 +2293,6 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             navigationBarComponentView.applyCurrentScroll(transition: ComponentTransition(transition))
         }
         
-        // MARK: Swiftgram
-        if let sgFoldersView = self.sgFoldersView.view as? HeaderPanelContainerComponent.View {
-            if sgShouldDisplayBottomFolders && sgFoldersSize.height > 0.0 {
-                sgFoldersView.layer.removeAnimation(forKey: "opacity")
-                sgFoldersView.alpha = 1.0
-                if sgFoldersView.superview == nil {
-                    self.view.addSubview(sgFoldersView)
-                    if transition.isAnimated {
-                        sgFoldersView.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.23)
-                    }
-                }
-                
-                // Magic
-//                var heightInset: CGFloat = 0.0
-//                if case .forum = self.location {
-//                    heightInset = 4.0
-//                }
-//                var tabBarHeight: CGFloat
-                let bottomInset: CGFloat = layout.insets(options: []).bottom
-//                if !layout.safeInsets.left.isZero {
-//                    tabBarHeight = 34.0 + bottomInset
-//                } else {
-//                    tabBarHeight = 49.0 - heightInset + bottomInset
-//                }
-                //
-                // TODO(swiftgram):
-                sgComponentTransition.setFrame(view: sgFoldersView, frame: CGRect(origin: CGPoint(x: sgFoldersSideInsets.left, y: layout.size.height - bottomInset - sgFoldersSize.height - 16.0), size: sgFoldersSize))
-            } else {
-                sgFoldersView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, removeOnCompletion: false, completion: { [weak sgFoldersView] completed in
-                    if completed {
-                        sgFoldersView?.removeFromSuperview()
-                    }
-                })
-            }
-        }
-        //
         // RAY: chat list chrome features adjust the laid-out screen (RGChatListChromeHooks.containerDidLayout)
         RGChatListChromeHooks.notifyContainerDidLayout(context: self.context, node: self, layout: layout, navigationBarHeight: navigationBarHeight, transition: transition, bottomAccessoryHeight: self.rgBottomFolderStrip.reservedHeight, contentView: self.mainContainerNode.view) // RAY: + the list's view (decorations go right above it, under the folder strip)
     }

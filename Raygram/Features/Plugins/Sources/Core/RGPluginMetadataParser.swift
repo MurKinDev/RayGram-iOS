@@ -5,6 +5,7 @@ public enum RGPluginMetadataError: Error, Equatable, CustomStringConvertible {
     case fileTooLarge
     case missingId
     case invalidId(String)
+    case androidImport(String, Int)
 
     public var description: String {
         switch self {
@@ -16,11 +17,13 @@ public enum RGPluginMetadataError: Error, Equatable, CustomStringConvertible {
             return "Plugin metadata must declare an @id (or __id__)"
         case let .invalidId(value):
             return "Invalid plugin id: \(value)"
+        case let .androidImport(module, line):
+            return "Line \(line): \(module) requires an Android API. Port this plugin to RayGram for iOS."
         }
     }
 }
 
-/// Extracts `RGPluginMetadata` from JS plugin source code without executing untrusted JS first.
+/// Extracts metadata without executing plugin code or loading an interpreter.
 ///
 /// Supported styles (can be mixed):
 /// 1. Header annotations:
@@ -68,11 +71,20 @@ public enum RGPluginMetadataParser {
 
         var fields: [String: String] = [:]
 
-        // 1. Parse header `@key value` tags in the first 120 lines (supports //, /*, * prefixes).
-        let lines = code.components(separatedBy: .newlines).prefix(120)
+        let lines = code.split(maxSplits: 120, omittingEmptySubsequences: false, whereSeparator: \.isNewline).prefix(120)
+        let ext = ((fallbackFileName ?? "") as NSString).pathExtension.lowercased()
+        let python = RGPluginFileFormats.pythonExtensions.contains(ext) || lines.contains {
+            let line = String($0).trimmingCharacters(in: .whitespaces)
+            return line.lowercased() == "# @language python" || line.hasPrefix("from base_plugin import ") || line.hasPrefix("from raygram import ")
+        }
+
+        // Python decorators are executable syntax, never metadata.
         for rawLine in lines {
-            var line = rawLine.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("/**") {
+            var line = String(rawLine).trimmingCharacters(in: .whitespaces)
+            if python {
+                guard line.hasPrefix("#") else { continue }
+                line = String(line.dropFirst()).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("/**") {
                 line = String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces)
             } else if line.hasPrefix("/*") {
                 line = String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces)
@@ -108,13 +120,15 @@ public enum RGPluginMetadataParser {
             "icon": "__icon__"
         ]
         for (normalizedKey, symbol) in dunderKeys where fields[normalizedKey] == nil {
-            if let extracted = RGPluginMetadataParser.extractJSAssignment(symbol: symbol, in: code) {
+            if python {
+                fields[normalizedKey] = firstCapture(pattern: #"^\#(symbol)[ \t]*=[ \t]*(["'])([^"'\r\n]*)\1"#, group: 2, in: code)
+            } else if let extracted = RGPluginMetadataParser.extractJSAssignment(symbol: symbol, in: code) {
                 fields[normalizedKey] = extracted
             }
         }
 
         // 3. Fallback: simple `id: "..."`, `name: "..."` inside `definePlugin({ ... })` / `registerPlugin({ ... })` / `module.exports = { ... }`.
-        for key in ["id", "name", "version", "author", "description", "minVersion", "icon"] {
+        for key in ["id", "name", "version", "author", "description", "minVersion", "icon"] where !python {
             let lower = key.lowercased()
             if fields[lower] == nil, let extracted = RGPluginMetadataParser.extractObjectProperty(key: key, in: code) {
                 fields[lower] = extracted
@@ -122,7 +136,7 @@ public enum RGPluginMetadataParser {
         }
 
         var id = (fields["id"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if id.isEmpty, let fallbackFileName {
+        if id.isEmpty, !python, let fallbackFileName, RGPluginFileFormats.isAutoDetectedChatFileName(fallbackFileName) {
             let base = ((fallbackFileName as NSString).lastPathComponent as NSString).deletingPathExtension
             let cleanBase = base.hasSuffix(".rg") ? String(base.dropLast(3)) : base
             if !cleanBase.isEmpty {
@@ -142,6 +156,24 @@ public enum RGPluginMetadataParser {
         let description = fields["description"] ?? ""
         let minVersion = fields["minversion"] ?? fields["min_version"]
         let icon = fields["icon"]
+        if python {
+            // A diagnostic for common Android-only imports, not a security check.
+            let pattern = #"(?m)^[ \t]*(?:from|import)[ \t]+((?:java|android|hook_utils|org\.telegram|com\.exteragram|com\.chaquo)(?:\.\w+)*)\b"#
+            if let regex = try? NSRegularExpression(pattern: pattern),
+               let match = regex.firstMatch(in: code, range: NSRange(code.startIndex ..< code.endIndex, in: code)),
+               let range = Range(match.range(at: 1), in: code) {
+                let line = 1 + code[..<range.lowerBound].lazy.filter(\.isNewline).count
+                throw RGPluginMetadataError.androidImport(String(code[range]), line)
+            }
+            // Legacy .plugin files have no RayGram permission header. Request
+            // composer in the preview; installation still leaves the plugin off.
+            if fields["permissions"] == nil,
+               code.range(of: #"(?m)^from[ \t]+base_plugin[ \t]+import\b"#, options: .regularExpression) != nil,
+               code.range(of: #"(?m)^[ \t]+self\.add_on_send_message_hook[ \t]*\("#, options: .regularExpression) != nil,
+               code.range(of: #"(?m)^[ \t]+def[ \t]+on_send_message_hook[ \t]*\("#, options: .regularExpression) != nil {
+                fields["permissions"] = "composer"
+            }
+        }
         let permissionsRaw = fields["permissions"] ?? ""
         let permissions = permissionsRaw
             .split(separator: ",")
@@ -156,7 +188,8 @@ public enum RGPluginMetadataParser {
             description: description,
             minAppVersion: minVersion,
             icon: icon,
-            permissions: permissions
+            permissions: permissions,
+            language: python ? .python : nil
         )
     }
 

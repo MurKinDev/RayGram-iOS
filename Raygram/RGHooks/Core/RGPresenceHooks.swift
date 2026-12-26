@@ -116,42 +116,55 @@ func rgShouldSendReadReceipt(peerId: PeerId, kind: RGReadReceiptKind, accountPee
     return true
 }
 
-/// RAY hook target: `synchronizeConsumeMessageContents` of the mention / reply consumption
-/// (`ManagedConsumePersonalMessagesActions`), which sends `readMessageContents` past every read
-/// receipt (a voice reply turns «listened» for its sender). When `sendReadReceipt` keeps it
-/// (`.messageContents`), the mention is marked seen on the device only — what upstream does after the
-/// server answered — and nothing is sent. Nil: go on as upstream.
-func rgConsumePersonalMessageLocallyIfKept(postbox: Postbox, accountPeerId: PeerId, id: MessageId) -> Signal<Void, NoError>? {
-    if RGPresenceHooks.sendReadReceipt.isEmpty {
-        return nil
+/// Decide at read time so leaving Ray mode while offline cannot send a kept receipt.
+func rgRecordMentionRead(transaction: Transaction, id: MessageId) {
+    if !RGPresenceHooks.sendReadReceipt.isEmpty && !rgShouldSendReadReceipt(peerId: id.peerId, kind: .messageContents(ids: [id]), accountPeerId: rgAccountPeerId(transaction: transaction)) {
+        rgKeepMentionRead(transaction: transaction, id: id)
+    } else {
+        transaction.setPendingMessageAction(type: .consumeUnseenPersonalMessage, id: id, action: ConsumePersonalMessageAction())
     }
-    if rgShouldSendReadReceipt(peerId: id.peerId, kind: .messageContents(ids: [id]), accountPeerId: accountPeerId) {
-        return nil
+}
+
+/// Postbox keeps this marker separate from the network queue, applies it to
+/// copies fetched later and drops it when the message is deleted.
+func rgKeepMentionRead(transaction: Transaction, id: MessageId) {
+    transaction.setPendingMessageAction(type: .consumeUnseenPersonalMessage, id: id, action: nil)
+    transaction.setPendingMessageAction(type: .rgLocalMentionRead, id: id, action: ConsumePersonalMessageAction())
+    transaction.touchMessageCounter(MessageCounterKey(peerId: id.peerId, threadId: nil, kind: .mention))
+    if let threadId = transaction.getMessage(id)?.threadId {
+        transaction.touchMessageCounter(MessageCounterKey(peerId: id.peerId, threadId: threadId, kind: .mention))
     }
-    return postbox.transaction { transaction -> Void in
-        acknowledgeMessageCounterRead(transaction: transaction, id: id)
-        transaction.setPendingMessageAction(type: .consumeUnseenPersonalMessage, id: id, action: nil)
-        transaction.updateMessage(id, update: { currentMessage in
-            var attributes = currentMessage.attributes
-            var changed = false
-            for j in 0 ..< attributes.count {
-                if let attribute = attributes[j] as? ConsumablePersonalMentionMessageAttribute, !attribute.consumed {
-                    attributes[j] = ConsumablePersonalMentionMessageAttribute(consumed: true, pending: false)
-                    changed = true
-                    break
-                }
-            }
-            let updatedTags = currentMessage.tags
-            if !changed {
-                return .skip
-            }
-            var storeForwardInfo: StoreMessageForwardInfo?
-            if let forwardInfo = currentMessage.forwardInfo {
-                storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
-            }
-            return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: updatedTags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
-        })
+}
+
+private func rgKeptMentionIds(transaction: Transaction, key: MessageCounterKey) -> [MessageId] {
+    let ids = transaction.getPendingMessageActionIds(type: .rgLocalMentionRead, peerId: key.peerId, namespace: Namespaces.Message.Cloud)
+    guard let threadId = key.threadId else {
+        return ids
     }
+    return ids.filter { transaction.getMessage($0)?.threadId == threadId }
+}
+
+func rgClearKeptMentions(transaction: Transaction, key: MessageCounterKey) {
+    guard key.kind == .mention else {
+        return
+    }
+    for id in rgKeptMentionIds(transaction: transaction, key: key) {
+        transaction.setPendingMessageAction(type: .rgLocalMentionRead, id: id, action: nil)
+    }
+}
+
+/// Telegram still counts the mentions read only on this device. A zero from the
+/// server retires the markers in that scope, including reads on other devices.
+func rgVisibleCounterCount(transaction: Transaction, key: MessageCounterKey, serverCount: Int32) -> Int32 {
+    guard key.kind == .mention, let kept = transaction.getPendingMessageActionsSummary(peerId: key.peerId, type: .rgLocalMentionRead, namespace: Namespaces.Message.Cloud), kept > 0 else {
+        return serverCount
+    }
+    if serverCount == 0 {
+        rgClearKeptMentions(transaction: transaction, key: key)
+        return 0
+    }
+    let hidden = key.threadId == nil ? kept : Int32(rgKeptMentionIds(transaction: transaction, key: key).count)
+    return max(0, serverCount - hidden)
 }
 
 func rgShouldSendReadReceipt(peerId: PeerId, readState: PeerReadState, accountPeerId: PeerId?) -> Bool {

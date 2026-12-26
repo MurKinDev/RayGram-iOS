@@ -1,0 +1,78 @@
+# @language python
+# @permissions menus, files, send, ui
+from raygram import BasePlugin, rg
+import json
+
+__id__ = "org.example.port.rounder"
+__name__ = "Rounder"
+__version__ = "4.0"
+__author__ = "@PESSDES_Plugins"
+__description__ = "Send a picked video as a Telegram round video (video note). iOS port: chat action menu opens the native file picker, validates GIF and 60s duration, and sends with native round-video attributes. Without crop/mute/transcode on iOS: choose a square video clip; the host sends it as a round video note with square size metadata up to 640 px."
+
+
+class Rounder(BasePlugin):
+    def on_plugin_load(self):
+        ru = str(rg.utils.language()).lower().startswith("ru")
+        self._ru = ru
+        rg.menu.add({
+            "id": "send-as-round",
+            "location": "chatActionMenu",
+            "position": "top",
+            "text": "Отправить как кружок" if ru else "Send as Round Video",
+            "icon": "video",
+            "priority": 10,
+        }, self.send_as_round)
+
+    async def send_as_round(self, context):
+        ru = bool(getattr(self, "_ru", False))
+        if not isinstance(context, dict):
+            context = {}
+        peer = context.get("peerId") or context.get("dialogId")
+        if not peer:
+            await rg.ui.alert({"title": "Rounder", "message": "Нет активного чата" if ru else "No active chat"})
+            return
+        picked = await rg.ui.pickFile({"types": ["video"], "maxBytes": 25 * 1024 * 1024})
+        if picked is None:
+            return
+        try:
+            data = json.loads(rg.utils.toJSON(picked))
+        except Exception:
+            data = {}
+        path = data.get("path")
+        name = str(data.get("name") or "")
+        if not path:
+            return
+        if name.lower().endswith(".gif") or str(data.get("mimeType", "")).lower() == "image/gif":
+            await rg.ui.alert({
+                "title": "GIF-файлы не могут быть отправлены кружком" if ru else "Can not send GIFs as round video",
+                "message": "GIF-файлы не могут быть отправлены кружком" if ru else "GIF-files can not be send as round video",
+            })
+            return
+        duration = float(data.get("duration") or 0)
+        if duration > 60.0:
+            await rg.ui.alert({
+                "title": "Это видео не может быть отправлено как кружок" if ru else "Can not send this video as round video",
+                "message": "Продолжительность видео не должна превышать 60 секунд" if ru else "Video duration should not be larger than 60 seconds",
+            })
+            return
+        width = int(data.get("width") or 0)
+        height = int(data.get("height") or 0)
+        if width > 0 and height > 0 and abs(width - height) > max(2, int(max(width, height) * 0.02)):
+            rg.log("Rounder: non-square source video; iOS sends it as a round video without client-side crop")
+            await rg.ui.bulletin("Видео не квадратное: iOS не обрезает его, выберите квадратный клип" if ru else "Video is not square: iOS does not crop it; choose a square clip")
+        side = min(640, max(64, min(width, height) if width > 0 and height > 0 else 640))
+        options = {
+            "mediaType": "video",
+            "round": True,
+            "width": side,
+            "height": side,
+            "duration": max(0.0, duration),
+            "fileName": name or "video.mp4",
+            "silent": False,
+        }
+        try:
+            await rg.telegram.sendVideo(str(peer), str(path), options)
+            await rg.ui.bulletin("Отправлено как кружок" if ru else "Sent as round video")
+        except Exception as error:
+            rg.log("Rounder send failed: " + str(error))
+            await rg.ui.bulletin("Ошибка при отправке видео" if ru else "Error while sending a round video")

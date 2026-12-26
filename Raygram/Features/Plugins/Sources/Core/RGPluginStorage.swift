@@ -160,7 +160,7 @@ public final class RGPluginStorage {
         // A new script becomes visible only after the manifest commits. A failed update cannot
         // leave its new code executing with the old record's permission grant.
         let now = Date().timeIntervalSince1970
-        let fileName = "\(id).\(UUID().uuidString).\(RGPluginFileFormats.primaryExtension)"
+        let fileName = "\(id).\(UUID().uuidString).\(metadata.scriptExtension)"
         let scriptPath = self.paths.scriptFilePath(forFileName: fileName)
         let existing = self.manifest.plugins.first(where: { $0.metadata.id == id })
         let record = RGPluginRecord(metadata: metadata, fileName: fileName, enabled: enabled ?? false, installedAt: existing?.installedAt ?? now, updatedAt: now, sourceUrl: sourceUrl)
@@ -222,6 +222,7 @@ public final class RGPluginStorage {
         if clearData {
             self.dataCache.removeValue(forKey: pluginId)
             try? FileManager.default.removeItem(atPath: self.paths.pluginDataFilePath(pluginId: pluginId))
+            try? FileManager.default.removeItem(atPath: self.paths.pluginFilesDirectory(pluginId: pluginId))
         }
     }
 
@@ -341,7 +342,7 @@ public final class RGPluginStorage {
             var ids = Set<String>()
             decoded.plugins = decoded.plugins.filter { record in
                 let id = record.metadata.id
-                return RGPluginMetadataParser.isValidId(id) && record.fileName == (record.fileName as NSString).lastPathComponent && record.fileName.lowercased().hasSuffix(".rgplug") && ids.insert(id.lowercased()).inserted
+                return RGPluginMetadataParser.isValidId(id) && record.fileName == (record.fileName as NSString).lastPathComponent && record.fileName.lowercased().hasSuffix("." + record.metadata.scriptExtension) && ids.insert(id.lowercased()).inserted
             }
             self.manifest = decoded
         } else {

@@ -1,0 +1,20 @@
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Switch
+
+__id__ = "org.example.legacygreeting"
+__name__ = "Greeting (compatibility example)"
+__version__ = "1.0.0"
+
+
+class Greeting(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [Switch("enabled", "Expand .hi", True)]
+
+    def on_send_message_hook(self, account, params):
+        if params.message == ".hi" and self.get_setting("enabled", True):
+            params.message = "Hi 👋"
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+        return HookResult()

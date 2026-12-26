@@ -6,10 +6,13 @@ import FlatSerialization
 public final class SavedStickerItem: Codable, Equatable {
     public let file: TelegramMediaFile.Accessor
     public let stringRepresentations: [String]
+    // RAY: favorites beyond the account's cloud quota live in the same keyboard list.
+    public let isLocalOnly: Bool
     
-    public init(file: TelegramMediaFile, stringRepresentations: [String]) {
+    public init(file: TelegramMediaFile, stringRepresentations: [String], isLocalOnly: Bool = false) {
         self.file = TelegramMediaFile.Accessor(file)
         self.stringRepresentations = stringRepresentations
+        self.isLocalOnly = isLocalOnly
     }
     
     public init(from decoder: Decoder) throws {
@@ -22,6 +25,7 @@ public final class SavedStickerItem: Codable, Equatable {
             self.file = TelegramMediaFile.Accessor(file)
         }
         
+        self.isLocalOnly = try container.decodeIfPresent(Bool.self, forKey: "rgLocal") ?? false
         self.stringRepresentations = try container.decode([String].self, forKey: "sr")
     }
     
@@ -40,10 +44,13 @@ public final class SavedStickerItem: Codable, Equatable {
             preconditionFailure()
         }
         
+        if self.isLocalOnly {
+            try container.encode(true, forKey: "rgLocal")
+        }
         try container.encode(self.stringRepresentations, forKey: "sr")
     }
     
     public static func ==(lhs: SavedStickerItem, rhs: SavedStickerItem) -> Bool {
-        return lhs.file == rhs.file && lhs.stringRepresentations == rhs.stringRepresentations
+        return lhs.isLocalOnly == rhs.isLocalOnly && lhs.file == rhs.file && lhs.stringRepresentations == rhs.stringRepresentations
     }
 }

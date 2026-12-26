@@ -55,6 +55,14 @@ public final class RGLocalPremiumSettings {
         set { setBool(BoolKey.localPremium, newValue) }
     }
 
+    /// Another signed-in account should show only its Telegram Premium status in this profile.
+    public static func isPremiumForProfile(_ peer: EnginePeer?, accountPeerId: PeerId) -> Bool {
+        guard case let .user(user) = peer else {
+            return false
+        }
+        return user.flags.contains(.isPremium) || (user.id == accountPeerId && isEnabled)
+    }
+
     /// The registration-date row in profiles.
     public static var showsAccountAge: Bool {
         get { return getBool(BoolKey.showAccountAge, default: true) }
@@ -100,6 +108,9 @@ public final class RGLocalPremiumSettings {
     }
 
     public static func isAccountPeer(_ peerId: PeerId) -> Bool {
+        guard peerId.namespace == Namespaces.Peer.CloudUser else {
+            return false
+        }
         lock.lock()
         defer { lock.unlock() }
         return registeredAccountPeerIds.contains(peerId.id._internalGetInt64Value())

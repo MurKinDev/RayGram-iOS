@@ -308,6 +308,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     private var isUpdating: Bool = false
     private var validLayout: (CGFloat, CGFloat, CGFloat, CGFloat, UIEdgeInsets, CGFloat, CGFloat, LayoutMetrics, Bool, Bool, DeviceMetrics)?
     private var rgBottomAccessoryHeight: CGFloat = 0.0 // RAY: the toolbar under the text field (RGInputBarHooks.bottomAccessory)
+    private var rgComposerAction: UIView?
     private var leftMenuInset: CGFloat = 0.0
     private var rightSlowModeInset: CGFloat = 0.0
     private var currentTextInputBackgroundWidthOffset: CGFloat = 0.0
@@ -2941,7 +2942,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             self.accessoryItemButtons = updatedButtons
         }
                         
-        let leftMenuInset: CGFloat
+        var leftMenuInset: CGFloat
         let menuButtonHeight: CGFloat = 40.0
         let menuCollapsedButtonWidth: CGFloat = 40.0
         let menuButtonWidth = menuTextSize.width + 47.0
@@ -2955,7 +2956,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         } else {
             leftMenuInset = 0.0
         }
-        self.leftMenuInset = leftMenuInset
         
         var rightSlowModeInset: CGFloat = 0.0
         var slowModeButtonSize: CGSize = .zero
@@ -3022,6 +3022,25 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             attachmentButtonX = -8.0 - leftButtonsWidth
         }
         
+        // Reserve the action in both the measurement and layout passes. The attachment
+        // button keeps its original position, while the text field starts after this slot.
+        var composerAction: UIView?
+        if let context = self.context, !hasMenuButton, !isAgentLayout, !displayBotStartButton,
+           !isRecording, !isDictating, !hasMediaDraft, !hasForward, !self.extendedSearchLayout,
+           interfaceState.interfaceState.editMessage == nil, !hasSlowmodeButton,
+           self.customLeftAction == nil, self.customSecondaryLeftAction == nil,
+           displayMediaButton, rgGeometry.attachOffset.x <= 5, width - leftInset - rightInset >= 342.0,
+           let provider = RGChatScreenHooks.composerAction.handlers.first {
+            composerAction = provider(context, interfaceState.chatLocation, self.rgComposerAction)
+        }
+        if self.rgComposerAction !== composerAction {
+            self.rgComposerAction?.removeFromSuperview()
+            self.rgComposerAction = composerAction
+            if let composerAction { self.view.addSubview(composerAction) }
+        }
+        if composerAction != nil { leftMenuInset += 46.0 }
+        self.leftMenuInset = leftMenuInset
+
         self.mediaActionButtons.micButton.updateMode(mode: interfaceState.interfaceState.mediaRecordingMode, animated: transition.isAnimated)
         
         // The layout below reserves the send slot and scales the send button in on exactly this condition.
@@ -4327,6 +4346,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
 
         let attachmentButtonFrame = CGRect(origin: CGPoint(x: attachmentButtonX, y: textInputFrame.maxY - attachmentPillHeight), size: CGSize(width: 40.0, height: attachmentPillHeight)).offsetBy(dx: rgGeometry.attachOffset.x, dy: rgGeometry.attachOffset.y) // RAY: see rgGeometry
+        if let button = self.rgComposerAction {
+            self.view.bringSubviewToFront(button)
+            transition.updateFrame(view: button, frame: CGRect(x: attachmentButtonX + 46.0, y: textInputFrame.maxY - 42.0, width: 44.0, height: 44.0))
+        }
         attachmentButtonX += 40.0 + 6.0
         // On the very curve its frame moves on (a custom spring stays that spring), as the field's glass.
         self.attachmentButtonBackground.update(size: attachmentButtonFrame.size, cornerRadius: 40.0 * 0.5, isDark: interfaceState.theme.overallDarkAppearance, tintColor: defaultGlassTintColor, isInteractive: true, transition: chatInputDictationComponentTransition(transition))

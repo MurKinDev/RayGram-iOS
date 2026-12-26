@@ -47,7 +47,7 @@ enum RGLocalPremiumProfile {
             }))
         }
 
-        if !info.isSettings, info.peer.id != context.account.peerId {
+        if !info.isSettings, info.peer.id != context.account.peerId, RGLocalPremiumProfile.showsRayModeRow(for: info.peer) {
             let peerId = info.peer.id
             let current = RGLocalPremiumSettings.rayOverride(for: peerId)
             let statusText: String
@@ -67,19 +67,32 @@ enum RGLocalPremiumProfile {
         return result
     }
 
+    /// Ghost Mode is about what the other side sees of you: read receipts, online, typing and
+    /// story views. Bots and broadcast channels never show any of that (or only stories), so the
+    /// switch there would be noise.
+    private static func showsRayModeRow(for peer: EnginePeer) -> Bool {
+        guard let kind = RGRayPeerKind(peer: peer._asPeer()) else {
+            return false
+        }
+        switch kind {
+        case .user, .secretChat, .basicGroup, .supergroup:
+            return true
+        case .bot, .channel:
+            return false
+        }
+    }
+
     private static func presentRayMode(states current: RGLocalPremiumSettings.RayOverride, peerId: EnginePeer.Id, context: AccountContext, controller: ViewController?) {
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        let actionSheet = ActionSheetController(presentationData: presentationData)
+        let sheet = UIAlertController(title: RGAppStrings.LocalPremium.RayMode.header, message: nil, preferredStyle: .actionSheet)
         let options: [(RGLocalPremiumSettings.RayOverride, String)] = [
             (.default, RGAppStrings.LocalPremium.RayMode.statusDefault),
             (.enabled, RGAppStrings.LocalPremium.RayMode.statusEnabled),
             (.disabled, RGAppStrings.LocalPremium.RayMode.statusDisabled)
         ]
-        var items: [ActionSheetItem] = [ActionSheetTextItem(title: RGAppStrings.LocalPremium.RayMode.header)]
         for (value, title) in options {
-            let prefix = value == current ? "✓ " : ""
-            items.append(ActionSheetButtonItem(title: prefix + title, action: { [weak actionSheet] in
-                actionSheet?.dismissAnimated()
+            let actionTitle = value == current ? "✓ " + title : title
+            sheet.addAction(UIAlertAction(title: actionTitle, style: .default, handler: { _ in
                 RGLocalPremiumSettings.setRayOverride(value, for: peerId)
                 RGRayPresence.shared.exceptionsDidChange()
                 // The profile behind the sheet shows this row's new status: the v2 page draws its rows from the
@@ -89,11 +102,39 @@ enum RGLocalPremiumProfile {
                 controller?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: toastText, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
             }))
         }
-        items.append(ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { [weak actionSheet] in
-            actionSheet?.dismissAnimated()
-        }))
-        actionSheet.setItemGroups([ActionSheetItemGroup(items: items)])
-        controller?.present(actionSheet, in: .window(.root))
+        sheet.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel, handler: nil))
+        RGLocalPremiumProfile.present(sheet, from: controller)
+    }
+
+    /// Presents a system sheet (Liquid Glass on iOS 26+) over whatever is on screen.
+    private static func present(_ sheet: UIAlertController, from controller: ViewController?) {
+        var presenter: UIViewController? = controller?.view.window?.rootViewController
+        if presenter == nil {
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene else {
+                    continue
+                }
+                if let window = windowScene.windows.first(where: { $0.isKeyWindow }) {
+                    presenter = window.rootViewController
+                    break
+                }
+            }
+        }
+        if presenter == nil {
+            presenter = controller
+        }
+        while let presented = presenter?.presentedViewController, !presented.isBeingDismissed {
+            presenter = presented
+        }
+        guard let presenter = presenter else {
+            return
+        }
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = presenter.view
+            popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0.0, height: 0.0)
+            popover.permittedArrowDirections = []
+        }
+        presenter.present(sheet, animated: true)
     }
 
     private static func copy(_ text: String, context: AccountContext, controller: ViewController?) {

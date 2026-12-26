@@ -1,0 +1,32 @@
+# @language python
+# @permissions menus, manage, ui
+from raygram import BasePlugin, rg
+
+__id__ = "org.example.port.readall"
+__name__ = "Read All"
+__version__ = "1.0"
+__author__ = "@kvucoplugins"
+__description__ = "Adds a «Read all» / «Прочитать всё» button to the drawer and marks all chats as read. iOS port of the exteraGram plugin using markAllChatsRead with confirmation."
+
+
+class ReadAllButton(BasePlugin):
+    def _t(self, ru, en):
+        return ru if str(rg.utils.language()).lower().startswith("ru") else en
+
+    def on_plugin_load(self):
+        rg.menu.add({
+            "id": "readall_drawer_item",
+            "location": "drawerMenu",
+            "position": "top",
+            "text": self._t("Прочитать всё", "Read all"),
+            "icon": "checkmark",
+            "priority": 10,
+        }, self.handle_read_all_click)
+
+    async def handle_read_all_click(self, context):
+        try:
+            await rg.telegram.markAllChatsRead()
+            await rg.ui.bulletin(self._t("Все чаты прочитаны!", "All chats read!"))
+        except Exception as error:
+            rg.log("Read all failed: " + str(error))
+            await rg.ui.bulletin(self._t("Не удалось прочитать", "Failed to read"))

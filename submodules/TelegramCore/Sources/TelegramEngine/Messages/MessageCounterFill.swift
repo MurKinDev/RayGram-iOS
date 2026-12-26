@@ -60,5 +60,6 @@ func fillMessageCounterPage(transaction: Transaction, key: MessageCounterKey, ra
             memberIds.append(id)
         }
     }
-    transaction.fillMessageCounterHole(key, range: range, memberIds: memberIds, count: count)
+    let visibleCount = count.map { rgVisibleCounterCount(transaction: transaction, key: key, serverCount: $0) }
+    transaction.fillMessageCounterHole(key, range: range, memberIds: memberIds, count: visibleCount)
 }

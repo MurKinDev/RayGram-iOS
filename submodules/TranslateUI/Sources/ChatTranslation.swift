@@ -1,6 +1,5 @@
 import RGSimpleSettings // MARK: Swiftgram
 import RGLogging // MARK: Swiftgram
-import TextFormat // MARK: Swiftgram
 import Foundation
 import NaturalLanguage
 import SwiftSignalKit
@@ -252,15 +251,9 @@ public func updateChatTranslationStateInteractively(engine: TelegramEngine, peer
 private let languageRecognizer = NLLanguageRecognizer()
 
 public func translateMessageIds(context: AccountContext, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, viaText: Bool = false, forQuickTranslate: Bool = false) -> Signal<Never, NoError> {
-    // MARK: Swiftgram
-    let sgBackend = SGSimpleSettings.shared.translationBackendEnum
-    var sgUseMessageIds = true
-    if viaText || !context.isPremium || sgBackend != .default {
-        sgUseMessageIds = false
-    }
-    //
+    let service = RGMessagesPolicy.translationService
+    let sgUseMessageIds = !viaText && context.isPremium && service == .telegram
     return context.account.postbox.transaction { transaction -> Signal<Never, NoError> in
-        var messageDictToTranslate: [EngineMessage.Id: String] = [:]
         var messageIdsToTranslate: [EngineMessage.Id] = []
         var messageIdsSet = Set<EngineMessage.Id>()
         for messageId in messageIds {
@@ -272,7 +265,6 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
                             if !messageIdsSet.contains(replyMessage.id) {
                                 messageIdsToTranslate.append(replyMessage.id)
                                 messageIdsSet.insert(replyMessage.id)
-                                messageDictToTranslate[replyMessage.id] = replyMessage.text
                             }
                         }
                     }
@@ -289,7 +281,6 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
                     if !messageIdsSet.contains(messageId) {
                         messageIdsToTranslate.append(messageId)
                         messageIdsSet.insert(messageId)
-                        messageDictToTranslate[messageId] = message.text
                     }
                 } else if sgUseMessageIds, let _ = message.richText {
                     if !messageIdsSet.contains(messageId) {
@@ -326,47 +317,21 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
         default:
             break
         }
-        // MARK: Swiftgram
-        let sgInputLength = messageDictToTranslate.values.reduce(0) { $0 + $1.count }
-        // MARK: Swiftgram
+        guard !messageIdsToTranslate.isEmpty else { return .complete() }
         if SGSimpleSettings.shared.translatorLogsEnabled {
-            SGLogger.shared.log("Translate", "[\(sgUseMessageIds ? "Telegram" : sgBackend.rawValue)] translating \(sgInputLength) chars\(fromLang.flatMap { " from '\($0)'" } ?? "") to '\(toLang)'")
+            SGLogger.shared.log("Translate", "[\(service.rawValue)] translating \(messageIdsToTranslate.count) messages")
         }
-        //
-        if !sgUseMessageIds {
-            guard !messageDictToTranslate.isEmpty else {
-                return .complete()
-            }
-        return context.engine.messages.translateMessagesViaText(messagesDict: messageDictToTranslate, fromLang: fromLang, toLang: toLang, generateEntitiesFunction: { text in
-            generateTextEntities(text, enabledTypes: .all)
-        }, enableLocalIfPossible: enableLocalIfPossible) //context.sharedContext.immediateExperimentalUISettings.enableLocalTranslation)
-        |> `catch` { _ -> Signal<Never, NoError> in
-            return .complete()
+        if !sgUseMessageIds, let signal = RGMessagesPolicy.translateChatWithoutPremium(account: context.account, isPremium: context.isPremium && !viaText, messageIds: messageIdsToTranslate, toLang: toLang) {
+            return signal
         }
-        } else {
-        // RAY: without Premium Telegram's server gets the messages as texts (RGMessagesPolicy.translateChatWithoutPremium)
-        if !enableLocalIfPossible, let signal = RGMessagesPolicy.translateChatWithoutPremium(account: context.account, isPremium: context.isPremium, messageIds: messageIdsToTranslate, toLang: toLang) { return signal }
-        if forQuickTranslate && messageIdsToTranslate.isEmpty { return .complete() } // Otherwise Telegram's API will return .never()
+        // The registered providers translate stored messages with their original entities.
         return context.engine.messages.translateMessages(messageIds: messageIdsToTranslate, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible)
         |> `catch` { error -> Signal<Never, NoError> in
-            // MARK: Swiftgram
             if SGSimpleSettings.shared.translatorLogsEnabled {
-                SGLogger.shared.log("Translate", "[\(sgBackend.rawValue)] error translating \(sgInputLength) chars\(fromLang.flatMap { " from '\($0)'" } ?? "") to '\(toLang)', error: \(error)")
-                SGLogger.shared.log("Translate", "[\(SGSimpleSettings.TranslationBackend.gtranslate.rawValue)] attempting GTranslate fallback for \(sgInputLength) chars\(fromLang.flatMap { " from '\($0)'" } ?? "") to '\(toLang)'")
+                SGLogger.shared.log("Translate", "[\(service.rawValue)] translation failed: \(error)")
             }
-            //
-            guard !messageDictToTranslate.isEmpty else {
-                return .complete()
-            }
-            return context.engine.messages.translateMessagesViaText(messagesDict: messageDictToTranslate, fromLang: fromLang, toLang: toLang, generateEntitiesFunction: { text in
-                generateTextEntities(text, enabledTypes: .all)
-            }, enableLocalIfPossible: false, forceGTranslate: true)
-            |> `catch` { _ -> Signal<Never, NoError> in
-                return .complete()
-            }
+            return .complete()
         }
-        }
-        //
     } |> switchToLatest
 }
 

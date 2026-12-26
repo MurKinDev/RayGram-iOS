@@ -3,8 +3,10 @@ import AccountContext
 import Display
 import ItemListUI
 import RGCore
+import RGHooks
 import RGSettingsMenu
 import SwiftSignalKit
+import UIKit
 
 public enum RGPluginsModule {
     private static var registered = false
@@ -14,6 +16,39 @@ public enum RGPluginsModule {
         guard !self.registered else { return }
         self.registered = true
         RGPluginsHookRouter.register()
+        RGRayPluginRewriteHooks.validate.register({ source, expectedID in
+            RGPluginPython.rewriteDiagnostic(source: source, expectedID: expectedID)
+        }, order: 100)
+        RGRayPluginRewriteHooks.install.register({ request in
+            let source = request.source
+            DispatchQueue.global(qos: .userInitiated).async {
+                let diagnostic = RGPluginPython.rewriteDiagnostic(source: source, expectedID: nil)
+                DispatchQueue.main.async {
+                    if let diagnostic {
+                        rgPluginError(context: request.context, from: request.presenter, title: RGPluginStrings.importError, text: diagnostic)
+                    } else {
+                        rgPluginPresentSourcePreview(context: request.context, from: request.presenter, source: source, fileName: request.fileName)
+                    }
+                }
+            }
+            return true
+        }, order: 100)
+        RGRayPluginRewriteHooks.complete.register({ request in
+            MainActor.assumeIsolated {
+                rgPluginInstallRewrittenFromRay(
+                    context: request.context,
+                    source: request.source,
+                    expectedID: request.expectedID
+                )
+            }
+        }, order: 100)
+        RGRayPluginRewriteHooks.failure.register({ request in
+            MainActor.assumeIsolated {
+                guard UIApplication.shared.applicationState == .active, request.context.sharedContext.mainWindow != nil else { return false }
+                rgPluginError(context: request.context, from: nil, title: request.title, text: request.message)
+                return true
+            }
+        }, order: 100)
         RGMenuRegistry.register(tab: RGMenuTabDescriptor(
             id: RGMenuTabID("more.plugins"),
             parent: .category(.more),
@@ -23,10 +58,13 @@ public enum RGPluginsModule {
     }
 }
 
-func rgOpenPlugins(context: AccountContext) {
+func rgOpenPlugins(context: AccountContext, pluginID: String? = nil) {
     assert(Thread.isMainThread)
     guard let navigation = rgPluginNavigation(context: context, from: nil) else { return }
     navigation.pushViewController(rgPluginManagerController(context: context))
+    if let pluginID, RGPluginMetadataParser.isValidId(pluginID) {
+        navigation.pushViewController(rgPluginDetailController(context: context, id: pluginID))
+    }
 }
 
 private func rgPluginManagerController(context: AccountContext) -> ItemListController {
@@ -71,6 +109,17 @@ private func rgPluginManagerController(context: AccountContext) -> ItemListContr
         }
         model.add("reloadAll", 3, .action(title: RGPluginStrings.reloadAll, enabled: !safeMode && snapshots.contains(where: { $0.record.enabled }))) {
             manager.reload(nil)
+        }
+        let systemMenu = RGPluginsHookRouter.systemMenuEntries(context: context, locations: [.mainMenu, .drawerMenu])
+        if !systemMenu.isEmpty {
+            model.add("pluginActions.header", 2, .header(RGPluginStrings.pluginActions))
+            for entry in systemMenu {
+                let descriptor = entry.descriptor
+                let rowID = "pluginActions.\(entry.pluginId).\(descriptor.itemId)"
+                model.add(rowID, 2, .action(title: descriptor.text)) {
+                    RGPluginsHookRouter.invokeSystemMenu(context: context, pluginId: entry.pluginId, itemId: descriptor.itemId)
+                }
+            }
         }
         return model
     }
@@ -128,6 +177,15 @@ private func rgPluginDetailController(context: AccountContext, id: String) -> It
                 return
             }
             handle.push(RGPluginSourceController(context: context, code: source))
+        }
+        model.add("rewrite", 4, .action(title: RGRayPluginRewriteText.rewrite)) {
+            guard let source = manager.source(id) else {
+                rgPluginError(context: context, from: handle.controller, title: RGPluginStrings.error, text: RGPluginStrings.loadError)
+                return
+            }
+            let error = snapshot.state.errorMessage ?? manager.logs.entries(for: id).last(where: { $0.level == .error })?.message
+            let hint = metadata.isPython ? error.flatMap { RGPluginPython.errorHint($0) } : nil
+            rgPluginRequestRayRewrite(context: context, from: handle.controller, source: source, fileName: nil, pluginID: id, errorHint: hint)
         }
         model.add("export", 4, .action(title: RGPluginStrings.export)) {
             rgPluginExportSource(context: context, id: id, from: handle.controller)

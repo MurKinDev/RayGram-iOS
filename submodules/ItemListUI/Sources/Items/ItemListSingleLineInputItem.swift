@@ -61,6 +61,7 @@ public class ItemListSingleLineInputItem: ListViewItem, ItemListItem {
     let enabled: Bool
     let selectAllOnFocus: Bool
     let secondaryStyle: Bool
+    let icon: UIImage?
     public let sectionId: ItemListSectionId
     let action: () -> Void
     let textUpdated: (String) -> Void
@@ -71,7 +72,7 @@ public class ItemListSingleLineInputItem: ListViewItem, ItemListItem {
     let dismissKeyboardOnEnter: Bool // MARK: Swiftgram
     public let tag: ItemListItemTag?
     
-    public init(context: AccountContext? = nil, presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, title: NSAttributedString, text: String, placeholder: String, label: String? = nil, type: ItemListSingleLineInputItemType = .regular(capitalization: true, autocorrection: true), returnKeyType: UIReturnKeyType = .`default`, alignment: ItemListSingleLineInputAlignment = .default, spacing: CGFloat = 0.0, clearType: ItemListSingleLineInputClearType = .none, maxLength: Int = 0, enabled: Bool = true, selectAllOnFocus: Bool = false, secondaryStyle: Bool = false, tag: ItemListItemTag? = nil, sectionId: ItemListSectionId, textUpdated: @escaping (String) -> Void, shouldUpdateText: @escaping (String) -> Bool = { _ in return true }, processPaste: ((String) -> String)? = nil, updatedFocus: ((Bool) -> Void)? = nil, action: @escaping () -> Void, cleared: (() -> Void)? = nil, dismissKeyboardOnEnter: Bool = false) {
+    public init(context: AccountContext? = nil, presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, title: NSAttributedString, text: String, placeholder: String, label: String? = nil, type: ItemListSingleLineInputItemType = .regular(capitalization: true, autocorrection: true), returnKeyType: UIReturnKeyType = .`default`, alignment: ItemListSingleLineInputAlignment = .default, spacing: CGFloat = 0.0, clearType: ItemListSingleLineInputClearType = .none, maxLength: Int = 0, enabled: Bool = true, selectAllOnFocus: Bool = false, secondaryStyle: Bool = false, icon: UIImage? = nil, tag: ItemListItemTag? = nil, sectionId: ItemListSectionId, textUpdated: @escaping (String) -> Void, shouldUpdateText: @escaping (String) -> Bool = { _ in return true }, processPaste: ((String) -> String)? = nil, updatedFocus: ((Bool) -> Void)? = nil, action: @escaping () -> Void, cleared: (() -> Void)? = nil, dismissKeyboardOnEnter: Bool = false) {
         self.context = context
         self.presentationData = presentationData
         self.systemStyle = systemStyle
@@ -88,6 +89,7 @@ public class ItemListSingleLineInputItem: ListViewItem, ItemListItem {
         self.enabled = enabled
         self.selectAllOnFocus = selectAllOnFocus
         self.secondaryStyle = secondaryStyle
+        self.icon = icon
         self.tag = tag
         self.sectionId = sectionId
         self.textUpdated = textUpdated
@@ -142,6 +144,7 @@ public class ItemListSingleLineInputItemNode: ListViewItemNode, UITextFieldDeleg
     
     private let titleNode: TextNodeWithEntities
     private let measureTitleSizeNode: TextNode
+    private let iconNode: ASImageNode
     private let textNode: TextFieldNode
     private let clearIconNode: ASImageNode
     private let clearButtonNode: HighlightableButtonNode
@@ -167,6 +170,11 @@ public class ItemListSingleLineInputItemNode: ListViewItemNode, UITextFieldDeleg
         
         self.titleNode = TextNodeWithEntities()
         self.measureTitleSizeNode = TextNode()
+        self.iconNode = ASImageNode()
+        self.iconNode.isLayerBacked = true
+        self.iconNode.displayWithoutProcessing = true
+        self.iconNode.displaysAsynchronously = false
+        self.iconNode.isUserInteractionEnabled = false
         self.textNode = TextFieldNode()
         
         self.clearIconNode = ASImageNode()
@@ -182,6 +190,7 @@ public class ItemListSingleLineInputItemNode: ListViewItemNode, UITextFieldDeleg
         super.init(layerBacked: false)
         
         self.addSubnode(self.titleNode.textNode)
+        self.addSubnode(self.iconNode)
         self.addSubnode(self.textNode)
         self.addSubnode(self.clearIconNode)
         self.addSubnode(self.clearButtonNode)
@@ -257,13 +266,16 @@ public class ItemListSingleLineInputItemNode: ListViewItemNode, UITextFieldDeleg
                 rightInset += 32.0
             }
             
+            let iconSize = item.icon?.size ?? CGSize.zero
+            let iconInset: CGFloat = item.icon != nil ? iconSize.width + 8.0 : 0.0
+
             let titleString = NSMutableAttributedString(attributedString: item.title)
             if !item.title.string.isSingleEmoji {
                 titleString.removeAttribute(NSAttributedString.Key.font, range: NSMakeRange(0, titleString.length))
             }
             titleString.addAttributes([NSAttributedString.Key.font: Font.regular(item.presentationData.fontSize.itemListBaseFontSize)], range: NSMakeRange(0, titleString.length))
             
-            let titleArguments = TextNodeLayoutArguments(attributedString: titleString, backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: params.width - 32.0 - leftInset - rightInset, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets())
+            let titleArguments = TextNodeLayoutArguments(attributedString: titleString, backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: params.width - 32.0 - leftInset - rightInset - iconInset, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets())
             
             let (titleLayoutAndApply) = item.context == nil ? makeTitleLayout(titleArguments) : nil
             let (titleWithEntitiesLayoutAndApply) = item.context != nil ? makeTitleWithEntitiesLayout(titleArguments) : nil
@@ -328,7 +340,11 @@ public class ItemListSingleLineInputItemNode: ListViewItemNode, UITextFieldDeleg
                     } else if let titleApply = titleLayoutAndApply?.1 {
                         let _ = titleApply()
                     }
-                    strongSelf.titleNode.textNode.frame = CGRect(origin: CGPoint(x: leftInset, y: floor((layout.contentSize.height - titleLayout.size.height) / 2.0)), size: titleLayout.size)
+                    strongSelf.titleNode.textNode.frame = CGRect(origin: CGPoint(x: leftInset + iconInset, y: floor((layout.contentSize.height - titleLayout.size.height) / 2.0)), size: titleLayout.size)
+                    strongSelf.iconNode.image = item.icon
+                    if let icon = item.icon {
+                        strongSelf.iconNode.frame = CGRect(origin: CGPoint(x: leftInset, y: floorToScreenPixels((layout.contentSize.height - icon.size.height) / 2.0)), size: icon.size)
+                    }
                     
                     let _ = measureTitleSizeApply()
                     let _ = labelApply()
@@ -399,7 +415,7 @@ public class ItemListSingleLineInputItemNode: ListViewItemNode, UITextFieldDeleg
                         strongSelf.textNode.textField.text = item.text
                     }
                     
-                    strongSelf.textNode.frame = CGRect(origin: CGPoint(x: leftInset + titleLayout.size.width + item.spacing, y: 0.0), size: CGSize(width: max(1.0, params.width - (leftInset + rightInset + titleLayout.size.width + item.spacing)), height: layout.contentSize.height - 2.0))
+                    strongSelf.textNode.frame = CGRect(origin: CGPoint(x: leftInset + iconInset + titleLayout.size.width + item.spacing, y: 0.0), size: CGSize(width: max(1.0, params.width - (leftInset + rightInset + titleLayout.size.width + item.spacing + iconInset)), height: layout.contentSize.height - 2.0))
                     
                     strongSelf.labelNode.frame = CGRect(origin: CGPoint(x: layoutSize.width - rightInset - labelLayout.size.width, y: floorToScreenPixels((layout.contentSize.height - labelLayout.size.height) / 2.0)), size: labelLayout.size)
                     

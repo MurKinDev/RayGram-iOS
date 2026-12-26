@@ -17,6 +17,7 @@ import RGExtras
 import RGTikTok
 import RGLocalPremium
 import RGPlugins
+import RGRayAgent
 
 /// Aggregator of the feature modules, called from `AppDelegate` (see FOUNDATION_SPEC §2):
 /// `RGCore.bootstrap` → `RGFeatures.registerAll()` → `RGCore.runGlobalMigrations()` →
@@ -44,5 +45,6 @@ public enum RGFeatures {
         RGTikTokModule.register()
         RGLocalPremiumModule.register()
         RGPluginsModule.register()
+        RGRayAgentModule.register()
     }
 }

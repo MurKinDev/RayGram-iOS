@@ -18,8 +18,6 @@ swift_library(
         "//Raygram/RGCore:RGCore",
         "//Raygram/Features/Shared:RGFeaturesShared",
         "//Raygram/RGStrings:RGStrings",
-        "//Raygram/RGAPI:RGAPI",
-        "//Raygram/RGAPIToken:RGAPIToken",
         "//Raygram/RGSwiftUI:RGSwiftUI",
         #
         "//submodules/SettingsUI:SettingsUI",

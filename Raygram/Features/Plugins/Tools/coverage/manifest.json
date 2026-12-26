@@ -1,0 +1,3096 @@
+{
+  "schema": 1,
+  "generated": "2026-12-25",
+  "policy": "Only manifests, URLs, categories and static analysis results are stored. No third-party plugin source code is included in this repository.",
+  "entryCount": 62,
+  "entries": [
+    {
+      "id": "forwards",
+      "name": "Forwards",
+      "version": "",
+      "author": "",
+      "category": "messages",
+      "source": "user-provided",
+      "sourceUrl": null,
+      "public": false,
+      "analysis": {
+        "pluginId": "forwards",
+        "name": "Forwards",
+        "version": "1.2",
+        "author": "@PESSDES_Plugins",
+        "description": "Shows how many times messages were forwarded",
+        "imports": [
+          "android_utils",
+          "base64",
+          "base_plugin",
+          "dalvik",
+          "java",
+          "org"
+        ],
+        "dex": true,
+        "androidHooks": true,
+        "features": [
+          "dex"
+        ]
+      },
+      "status": "success",
+      "portability": "ported",
+      "port": "ported/forwards.rgplug",
+      "grants": [
+        "decorations"
+      ],
+      "smoke": {
+        "mock": {},
+        "action": "var p=__rgResolvePluginInstance(); (p.on_plugin_load||function(){})(); globalThis.smokeResult=[p.on_message_decoration({forwardCount:0}),p.on_message_decoration({forwardCount:7}),p.on_message_decoration({})];",
+        "check": "JSON.stringify(smokeResult) === JSON.stringify([{statusPrefix:'↗ 0 '},{statusPrefix:'↗ 7 '},null])"
+      },
+      "reason": "Portable candidate not yet ported in this pass",
+      "missingApis": [
+        "Port not written in this pass"
+      ],
+      "note": "behavior ported via message decoration; DEX only in original"
+    },
+    {
+      "id": "msgsDeleter",
+      "name": "Own Messages Deleter",
+      "version": "",
+      "author": "",
+      "category": "messages",
+      "source": "user-provided",
+      "sourceUrl": null,
+      "public": false,
+      "analysis": {
+        "pluginId": "msgsDeleter",
+        "name": "Own Messages Deleter",
+        "version": "1.0.0",
+        "author": "@bleizix",
+        "description": "Удаляет все собственные сообщения в чате/группе.\\n\\nDeletes all your own message in chat/group.",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "com",
+          "java",
+          "org",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "menu",
+          "ui"
+        ]
+      },
+      "status": "success",
+      "portability": "ported",
+      "port": "ported/own-msgs-deleter.rgplug",
+      "grants": [
+        "menus",
+        "messages",
+        "delete",
+        "ui"
+      ],
+      "smoke": {
+        "mock": {
+          "telegram.searchMessages": [
+            {
+              "id": 5,
+              "namespace": 0,
+              "peerId": "123"
+            },
+            {
+              "id": 4,
+              "namespace": 0,
+              "peerId": "123"
+            }
+          ],
+          "ui.alert": "confirm",
+          "telegram.deleteMessages": true,
+          "ui.bulletin": null
+        },
+        "action": "var p=__rgResolvePluginInstance(); p.on_plugin_load(); rgMenuAction({peerId:'123'});",
+        "check": "hostCalls.map(c=>c[0]).join(',')==='ui.alert,telegram.searchMessages,telegram.deleteMessages,ui.bulletin' && JSON.parse(hostCalls[2][1])[1].join(',')==='5,4'"
+      },
+      "reason": "Portable candidate not yet ported in this pass",
+      "missingApis": [
+        "Port not written in this pass"
+      ],
+      "note": "Android controllers/TLRPC search replaced by generic searchMessages/deleteMessages"
+    },
+    {
+      "id": "rounder",
+      "name": "Rounder",
+      "version": "",
+      "author": "",
+      "category": "media/tools",
+      "source": "user-provided",
+      "sourceUrl": null,
+      "public": false,
+      "analysis": {
+        "pluginId": "rounder",
+        "name": "Rounder",
+        "version": "4.0",
+        "author": "@PESSDES_Plugins",
+        "description": "Allows you to send videos as round videos",
+        "imports": [
+          "android",
+          "android_utils",
+          "base64",
+          "base_plugin",
+          "client_utils",
+          "hook_utils",
+          "java",
+          "org",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "events/hooks",
+          "send",
+          "ui"
+        ]
+      },
+      "status": "success",
+      "portability": "ported",
+      "port": "ported/rounder.rgplug",
+      "grants": [
+        "menus",
+        "files",
+        "send",
+        "ui"
+      ],
+      "smoke": {
+        "mock": {
+          "ui.pickFile": {
+            "path": "picked/a.mp4",
+            "name": "a.mp4",
+            "size": 100,
+            "mimeType": "video/mp4",
+            "mediaType": "video",
+            "width": 720,
+            "height": 720,
+            "duration": 12.5
+          },
+          "telegram.sendMedia": [
+            {
+              "peerId": "123",
+              "namespace": 0,
+              "id": 1
+            }
+          ],
+          "ui.bulletin": null,
+          "ui.alert": null
+        },
+        "action": "var p=__rgResolvePluginInstance(); p.on_plugin_load(); rgMenuAction({peerId:'123'});",
+        "check": "hostCalls.some(c=>c[0]==='telegram.sendMedia' && JSON.parse(c[1])[2].round===true && JSON.parse(c[1])[2].width===640)"
+      },
+      "reason": "Portable candidate not yet ported in this pass",
+      "missingApis": [
+        "client-side video crop/mute/transcode unavailable (host sends round-video attributes; choose square clip)"
+      ],
+      "note": "Android photo editor hooks replaced by file picker + native round video send"
+    },
+    {
+      "id": "screenshot_privacy",
+      "name": "Screenshot Privacy",
+      "version": "",
+      "author": "",
+      "category": "privacy/messages",
+      "source": "user-provided",
+      "sourceUrl": null,
+      "public": false,
+      "analysis": {
+        "pluginId": "screenshot_privacy",
+        "name": "Screenshot Privacy",
+        "version": "1.5.2",
+        "author": "@idkwhatlhavetodotobewithyou & @meeownnews",
+        "description": "",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "extera_utils",
+          "hook_utils",
+          "java",
+          "math",
+          "org",
+          "os",
+          "random",
+          "time",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "menu",
+          "events/hooks",
+          "ui"
+        ]
+      },
+      "status": "partial",
+      "portability": "partial-android",
+      "port": "ported/screenshot-privacy.rgplug",
+      "grants": [
+        "decorations",
+        "menus",
+        "ui"
+      ],
+      "smoke": {
+        "mock": {
+          "ui.bulletin": null
+        },
+        "action": "var p=__rgResolvePluginInstance(); p.on_plugin_load(); var a=p.on_message_decoration({text:'x'}); rg.settings.set('manual_masking',true); var b=p.on_message_decoration({text:'x'}); globalThis.smokeResult=[a,b,p.create_settings().length];",
+        "check": "JSON.stringify(smokeResult)===JSON.stringify([null,{alpha:0},19])"
+      },
+      "reason": "Automatic screenshot-frame masking, selective native header/avatar/time/name hooks and clean-screenshot saving are unavailable on iOS. Manual decoration masking mode and screenshot warning are ported.",
+      "missingApis": [
+        "Automatic screenshot capture interception/masking",
+        "Native header/avatar/name/time render hooks",
+        "Clean screenshot capture/save"
+      ],
+      "note": "partial: settings + manual decoration masking + on_screenshot warning"
+    },
+    {
+      "id": "bot_login",
+      "name": "Bot Login",
+      "version": "",
+      "author": "",
+      "category": "network/tools",
+      "source": "user-provided",
+      "sourceUrl": null,
+      "public": false,
+      "analysis": {
+        "pluginId": "bot_login",
+        "name": "Bot Login",
+        "version": "1.4",
+        "author": "@kvucoPlugins",
+        "description": "Log in to bot accounts using their API token.\\nUse plugin settings or open the login page, tap the three-dot menu, and choose \\",
+        "imports": [
+          "android_utils",
+          "base64",
+          "base_plugin",
+          "client_utils",
+          "java",
+          "org",
+          "ui",
+          "zlib"
+        ],
+        "dex": true,
+        "androidHooks": false,
+        "features": [
+          "settings",
+          "files",
+          "ui",
+          "dex"
+        ]
+      },
+      "status": "unsupported",
+      "portability": "unsupported",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Embedded DEX (com.extera.plugins.botlogin.BotLoginCore) implements Android MTProto bot-account/session login; iOS has no Java/DEX runtime and exposes no account/session creation to plugins. No shell generated.",
+      "missingApis": [
+        "Android Java VM / DEX class loader",
+        "MTProto bot-account/session login",
+        "Account storage internals"
+      ],
+      "note": null
+    },
+    {
+      "id": "AdBlock",
+      "name": "AdBlock",
+      "version": "1.1.1",
+      "author": "@kvucoPlugins",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/AdBlock.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/AdBlock.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "AdBlock",
+        "name": "AdBlock",
+        "version": "1.1.1",
+        "author": "@kvucoPlugins",
+        "description": "Hides ads in Telegram. (crash-safe fix for checkPromoInfoInternal)",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "hook_utils",
+          "java",
+          "org",
+          "typing"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "events/hooks"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "NoCallConfirmation",
+      "name": "No Call Confirmation",
+      "version": "1.0.0",
+      "author": "@bleizix",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/NoCallConfirmation.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/NoCallConfirmation.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "NoCallConfirmation",
+        "name": "No Call Confirmation",
+        "version": "1.0.0",
+        "author": "@bleizix",
+        "description": "Убирает надоедливое окно подтверждение звонка \\n\\nRemoves annoying call confirmation popup.",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "java",
+          "org"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "events/hooks"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "RFS",
+      "name": "Remove Flag Secure",
+      "version": "1.1",
+      "author": "@kvucoplugins",
+      "category": "privacy/messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/RFS.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/RFS.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "RFS",
+        "name": "Remove Flag Secure",
+        "version": "1.1",
+        "author": "@kvucoplugins",
+        "description": "Allows you to take screenshots of «one-time» content, secret chats, channels with a copy ban.",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "hook_utils",
+          "java",
+          "org"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "events/hooks"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "ai_assistant_by_mihailkotovski",
+      "name": "AI Assistant",
+      "version": "4.0.0 [pre-release]",
+      "author": "@mishabotov & @mihailkotovski",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/ai_assistant_by_mihailkotovski.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/ai_assistant_by_mihailkotovski.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "ai_assistant_by_mihailkotovski",
+        "name": "AI Assistant",
+        "version": "4.0.0 [pre-release]",
+        "author": "@mishabotov & @mihailkotovski",
+        "description": "AI assistant with vision (.img command) and token tracking.",
+        "imports": [
+          "android",
+          "android_utils",
+          "base64",
+          "base_plugin",
+          "client_utils",
+          "java",
+          "json",
+          "markdown_utils",
+          "mimetypes",
+          "org",
+          "os",
+          "requests",
+          "threading",
+          "time",
+          "traceback",
+          "typing",
+          "ui",
+          "zwylib"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "composer",
+          "settings",
+          "menu",
+          "send",
+          "network",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "anti_spoiler",
+      "name": "Anti-Spoiler",
+      "version": "2.0 [dex]",
+      "author": "@mihailkotovski & @mishabotov",
+      "category": "privacy/messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/anti_spoiler.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/anti_spoiler.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "anti_spoiler",
+        "name": "Anti-Spoiler",
+        "version": "2.0 [dex]",
+        "author": "@mihailkotovski & @mishabotov",
+        "description": "автоматически раскрывает текстовые и медиа-спойлеры",
+        "imports": [
+          "android",
+          "base64",
+          "base_plugin",
+          "hashlib",
+          "java",
+          "org",
+          "os",
+          "typing"
+        ],
+        "dex": true,
+        "androidHooks": false,
+        "features": [
+          "files",
+          "dex"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "dex",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Embedded DEX / Android runtime",
+      "missingApis": [
+        "Android Java VM / DEX class loader"
+      ]
+    },
+    {
+      "id": "camera_enhancer",
+      "name": "RVCE",
+      "version": "1.0",
+      "author": "@dekma0091",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/camera_enhancer.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/camera_enhancer.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "camera_enhancer",
+        "name": "RVCE",
+        "version": "1.0",
+        "author": "@dekma0091",
+        "description": "Round videos camera enhancer. Wide Angle, Round Configurator, HEVC",
+        "imports": [
+          "base_plugin",
+          "hook_utils",
+          "java",
+          "time",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "clearURLs",
+      "name": "ClearURLs",
+      "version": "1.0.6",
+      "author": "@zwylair",
+      "category": "network/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/clearURLs.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/clearURLs.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "clearURLs",
+        "name": "ClearURLs",
+        "version": "1.0.6",
+        "author": "@zwylair",
+        "description": "",
+        "imports": [
+          "base_plugin",
+          "client_utils",
+          "java",
+          "re",
+          "typing",
+          "ui",
+          "urllib",
+          "zwylib"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "send",
+          "network",
+          "ui"
+        ]
+      },
+      "status": "success",
+      "portability": "ported",
+      "port": "ported/corpus/clearurls.rgplug",
+      "grants": [
+        "composer"
+      ],
+      "smoke": {
+        "mock": {},
+        "action": "var p=__rgResolvePluginInstance(); p.on_plugin_load(); globalThis.smokeResult=p.on_will_send_text({text:'https://www.youtube.com/watch?v=abc&utm_source=x&t=10#frag'});",
+        "check": "smokeResult && smokeResult.text==='https://youtu.be/abc?t=10'"
+      },
+      "reason": null,
+      "missingApis": [
+        "ZwyLib auto-updater dependency omitted (secondary feature)"
+      ],
+      "note": "Core URL cleaner ported with urllib.parse/re; Java locale strings omitted"
+    },
+    {
+      "id": "currency_fiat_crypto",
+      "name": "Converter 💱",
+      "version": "3.3.7",
+      "author": "@razor_GD",
+      "category": "network/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/currency_fiat_crypto.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/currency_fiat_crypto.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "currency_fiat_crypto",
+        "name": "Converter 💱",
+        "version": "3.3.7",
+        "author": "@razor_GD",
+        "description": "",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "collections",
+          "concurrent",
+          "decimal",
+          "file_utils",
+          "functools",
+          "gc",
+          "java",
+          "json",
+          "markdown_utils",
+          "org",
+          "os",
+          "re",
+          "requests",
+          "threading",
+          "time",
+          "typing",
+          "ui",
+          "urllib3"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "settings",
+          "menu",
+          "send",
+          "network",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-ui",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android Telegram controllers/views or native Python dependencies",
+      "missingApis": [
+        "Android View/controller APIs",
+        "Raw TL/messages controller",
+        "PIL/image processing runtime"
+      ]
+    },
+    {
+      "id": "date_timer_rn",
+      "name": "DateTimer",
+      "version": "1.0.1",
+      "author": "@RnPlugins",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/date_timer_rn.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/date_timer_rn.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "date_timer_rn",
+        "name": "DateTimer",
+        "version": "1.0.1",
+        "author": "@RnPlugins",
+        "description": "",
+        "imports": [
+          "base_plugin",
+          "datetime",
+          "org",
+          "re",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "settings",
+          "send"
+        ]
+      },
+      "status": "success",
+      "portability": "ported",
+      "port": "ported/corpus/datetimer.rgplug",
+      "grants": [
+        "composer",
+        "ui"
+      ],
+      "smoke": {
+        "mock": {},
+        "action": "var p=__rgResolvePluginInstance(); p.on_plugin_load(); globalThis.smokeResult=[p.create_settings().length,p.on_will_send_text({text:'.d25.02 Hi {-}'})];",
+        "check": "smokeResult[0]===6 && /^Hi /.test(smokeResult[1].text)"
+      },
+      "reason": null,
+      "missingApis": [],
+      "note": "Java LocaleController replaced by rg.utils.language; full date/template algorithm ported"
+    },
+    {
+      "id": "dchat_cleaner",
+      "name": "Chat Cleaner",
+      "version": "1.0.0",
+      "author": "@ArThirtyFour | @KangelPlugins",
+      "category": "privacy/messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/dchat_cleaner.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/dchat_cleaner.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "dchat_cleaner",
+        "name": "Chat Cleaner",
+        "version": "1.0.0",
+        "author": "@ArThirtyFour | @KangelPlugins",
+        "description": "Плагин удаляющий сообщения по дате / Plugin for delete message from date",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "datetime",
+          "java",
+          "org",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "menu",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "deleted_gift_sender",
+      "name": "Deleted Gift Sender",
+      "version": "1.2.0",
+      "author": "@binbash_0",
+      "category": "privacy/messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/deleted_gift_sender.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/deleted_gift_sender.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "deleted_gift_sender",
+        "name": "Deleted Gift Sender",
+        "version": "1.2.0",
+        "author": "@binbash_0",
+        "description": "Небольшой плагин, который позволяет легко отправить уже удаленные (скрытые с ui) подарки, возвращая их в этот самый ui",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "dataclasses",
+          "functools",
+          "java",
+          "org",
+          "requests",
+          "typing"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "events/hooks",
+          "network"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Uses raw TL request/response hooks and Android sticker/media controllers",
+      "missingApis": [
+        "Raw TL request/response hooks",
+        "Android MediaDataController/TL_stars patching"
+      ]
+    },
+    {
+      "id": "doc_viewer",
+      "name": "Doc Viewer",
+      "version": "2.0.0",
+      "author": "Daxo-Developer && @Daxo_OS",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/doc_viewer.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/doc_viewer.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "doc_viewer",
+        "name": "Doc Viewer",
+        "version": "2.0.0",
+        "author": "Daxo-Developer && @Daxo_OS",
+        "description": "Просмотр файлов внутри приложения: PDF, DOCX, XLSX, PPTX, ODF, RTF, EPUB, FB2, Markdown, HTML, SVG, CSV, JSON, код, архивы, письма, изображения",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "bisect",
+          "client_utils",
+          "codecs",
+          "collections",
+          "csv",
+          "datetime",
+          "email",
+          "hook_utils",
+          "html",
+          "io",
+          "java",
+          "json",
+          "os",
+          "posixpath",
+          "re",
+          "tarfile",
+          "threading",
+          "ui",
+          "urllib",
+          "xml",
+          "zipfile"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks",
+          "network",
+          "files"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "femboy_lyricsPP_plugin",
+      "name": "Comfort Lyrics++",
+      "version": "1.6.4",
+      "author": "@Beefba",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/femboy_lyricsPP_plugin.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/femboy_lyricsPP_plugin.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "femboy_lyricsPP_plugin",
+        "name": "Comfort Lyrics++",
+        "version": "1.6.4",
+        "author": "@Beefba",
+        "description": "**Красивый** плагин для просмотра текста песен прямо в приложении с синхронизацией с песней.\\n**Чтобы открыть текст** нажмите на три точки в плеере и на кнопку ",
+        "imports": [
+          "PIL",
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "colorsys",
+          "hashlib",
+          "hook_utils",
+          "java",
+          "json",
+          "math",
+          "org",
+          "os",
+          "random",
+          "re",
+          "requests",
+          "threading",
+          "time",
+          "traceback",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks",
+          "network",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "forward_pro",
+      "name": "Forward Pro",
+      "version": "1.0.15",
+      "author": "@chestertech & @useful_plugins",
+      "category": "messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/forward_pro.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/forward_pro.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "forward_pro",
+        "name": "Forward Pro",
+        "version": "1.0.15",
+        "author": "@chestertech & @useful_plugins",
+        "description": "Adds an account picker to the forward screen: forwarded content is sent from the selected logged-in account. Supports sending copy or sending restricted content",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "hook_utils",
+          "java",
+          "org",
+          "random",
+          "threading",
+          "time",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks",
+          "send"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "genderlib",
+      "name": "gender-oriented library",
+      "version": "1.1.0",
+      "author": "@jaxbastard & @podyshka1",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/genderlib.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/genderlib.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "genderlib",
+        "name": "gender-oriented library",
+        "version": "1.1.0",
+        "author": "@jaxbastard & @podyshka1",
+        "description": "отправляет ",
+        "imports": [
+          "base_plugin",
+          "java",
+          "markdown_utils",
+          "org",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "settings",
+          "send"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "portable-candidate",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Portable composer/markdown plugin, but the large embedded content library was not copied into the repo (licensing/scope)",
+      "missingApis": [
+        "Port not written in this pass"
+      ]
+    },
+    {
+      "id": "hide_proxy_sponsor",
+      "name": "Hide Proxy Sponsor",
+      "version": "1.0.0",
+      "author": "@RnPlugins",
+      "category": "ui/appearance",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/hide_proxy_sponsor.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/hide_proxy_sponsor.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "hide_proxy_sponsor",
+        "name": "Hide Proxy Sponsor",
+        "version": "1.0.0",
+        "author": "@RnPlugins",
+        "description": "",
+        "imports": [
+          "android_utils",
+          "base64",
+          "base_plugin",
+          "dalvik",
+          "java",
+          "org",
+          "traceback"
+        ],
+        "dex": true,
+        "androidHooks": false,
+        "features": [
+          "dex"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "dex",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Embedded DEX / Android runtime",
+      "missingApis": [
+        "Android Java VM / DEX class loader"
+      ]
+    },
+    {
+      "id": "image_fx_fork",
+      "name": "ImageFX Ultimate",
+      "version": "2.0",
+      "author": "@anivdev (fork of @aprux)",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/image_fx_fork.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/image_fx_fork.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "image_fx_fork",
+        "name": "ImageFX Ultimate",
+        "version": "2.0",
+        "author": "@anivdev (fork of @aprux)",
+        "description": "Полноценный графический редактор фотографий с каруселью фильтров",
+        "imports": [
+          "PIL",
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "com",
+          "hook_utils",
+          "io",
+          "java",
+          "org",
+          "os",
+          "threading",
+          "time",
+          "traceback",
+          "typing",
+          "ui",
+          "uuid"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "menu",
+          "events/hooks",
+          "send",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "ipinfo_plugin",
+      "name": "IP Info",
+      "version": "23.0.0",
+      "author": "DeCoded",
+      "category": "network/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/ipinfo_plugin.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/ipinfo_plugin.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "ipinfo_plugin",
+        "name": "IP Info",
+        "version": "23.0.0",
+        "author": "DeCoded",
+        "description": "Fetches geolocation and network info for an IP address using the /ip command.",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "markdown_utils",
+          "re",
+          "requests",
+          "typing"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "send",
+          "network"
+        ]
+      },
+      "status": "success",
+      "portability": "ported",
+      "port": "ported/corpus/ipinfo.rgplug",
+      "grants": [
+        "composer",
+        "send",
+        "network"
+      ],
+      "smoke": {
+        "mock": {
+          "fetch": {
+            "status": 200,
+            "statusText": "OK",
+            "headers": {},
+            "body": "{\"ip\":\"1.2.3.4\",\"city\":\"X\",\"location\":{\"country_name\":\"Y\"}}"
+          },
+          "telegram.sendMessage": true
+        },
+        "action": "var p=__rgResolvePluginInstance(); p.on_plugin_load(); globalThis.smokeResult=p.on_will_send_text({text:'/ip 1.2.3.4',peerId:'123'});",
+        "check": "smokeResult.cancel===true && hostCalls.some(c=>c[0]==='fetch') && hostCalls.some(c=>c[0]==='telegram.sendMessage')"
+      },
+      "reason": null,
+      "missingApis": [],
+      "note": "requests replaced by async fetch; markdown_utils replaced by parseMode markdown; TL send replaced by sendMessage"
+    },
+    {
+      "id": "list_of_rekv",
+      "name": "Лист реквизитов",
+      "version": "3.0.0",
+      "author": "@bandaliyev",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/list_of_rekv.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/list_of_rekv.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "list_of_rekv",
+        "name": "Лист реквизитов",
+        "version": "3.0.0",
+        "author": "@bandaliyev",
+        "description": "",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "com",
+          "hook_utils",
+          "java",
+          "json",
+          "org",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "composer",
+          "settings",
+          "events/hooks",
+          "send",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "log_quote",
+      "name": "Log Quote",
+      "version": "1.1",
+      "author": "@Vernyak6",
+      "category": "messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/log_quote.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/log_quote.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "log_quote",
+        "name": "Log Quote",
+        "version": "1.1",
+        "author": "@Vernyak6",
+        "description": "Добавляет кнопку в поле ввода при нажатии на которую весь текст меняется в сворачиваемую цитату",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "hook_utils",
+          "java",
+          "org",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "media_glow",
+      "name": "Media Glow",
+      "version": "1.3 [оптимайз всякий + доделал настройки]",
+      "author": "@itskotovski & @mishabotov",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/media_glow.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/media_glow.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "media_glow",
+        "name": "Media Glow",
+        "version": "1.3 [оптимайз всякий + доделал настройки]",
+        "author": "@itskotovski & @mishabotov",
+        "description": "добавляет мягкую размытую подсветку по краям полноэкранных фото и видео",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "hook_utils",
+          "java",
+          "org",
+          "threading",
+          "time",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "meme_ramka_tiptop",
+      "name": "memeframe",
+      "version": "3.3",
+      "author": "@tiptop_super7",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/meme_ramka_tiptop.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/meme_ramka_tiptop.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "meme_ramka_tiptop",
+        "name": "memeframe",
+        "version": "3.3",
+        "author": "@tiptop_super7",
+        "description": "Та самая золотая рамка для фотографий гениев. Использование: реплай (ответ) на любую фотку в чате командой .рамка (или . рамка). Если у фото есть подпись, она с",
+        "imports": [
+          "android_utils",
+          "base64",
+          "base_plugin",
+          "client_utils",
+          "hook_utils",
+          "os",
+          "threading",
+          "time",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "composer",
+          "send",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "mirror",
+      "name": "Mirror",
+      "version": "1.0.5",
+      "author": "@kvucoPlugins",
+      "category": "messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/mirror.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/mirror.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "mirror",
+        "name": "Mirror",
+        "version": "1.0.5",
+        "author": "@kvucoPlugins",
+        "description": "Automatically copy messages between Telegram conversations.",
+        "imports": [
+          "android_utils",
+          "base64",
+          "base_plugin",
+          "client_utils",
+          "datetime",
+          "java",
+          "json",
+          "math",
+          "org",
+          "time",
+          "ui",
+          "zlib"
+        ],
+        "dex": true,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "menu",
+          "files",
+          "ui",
+          "dex"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "dex",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Embedded DEX / Android runtime",
+      "missingApis": [
+        "Android Java VM / DEX class loader"
+      ]
+    },
+    {
+      "id": "monocolorui",
+      "name": "MonoColor UI",
+      "version": "1.7",
+      "author": "@limeplug",
+      "category": "ui/appearance",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/monocolorui.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/monocolorui.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "monocolorui",
+        "name": "MonoColor UI",
+        "version": "1.7",
+        "author": "@limeplug",
+        "description": "Полностью перекрашивает твой интерфейс в один цвет: аватарки, истории, списки чатов - все одного тона",
+        "imports": [
+          "android",
+          "base64",
+          "base_plugin",
+          "java",
+          "org",
+          "ui",
+          "zlib"
+        ],
+        "dex": true,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "files",
+          "dex"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "dex",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Embedded DEX / Android runtime",
+      "missingApis": [
+        "Android Java VM / DEX class loader"
+      ]
+    },
+    {
+      "id": "msg2html",
+      "name": "Msg2HTML",
+      "version": "0.1.0",
+      "author": "@nokirby",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/msg2html.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/msg2html.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "msg2html",
+        "name": "Msg2HTML",
+        "version": "0.1.0",
+        "author": "@nokirby",
+        "description": ".html [N] [nomedia] [noavatars] — экспорт чата в HTML",
+        "imports": [
+          "android",
+          "android_utils",
+          "base64",
+          "base_plugin",
+          "client_utils",
+          "datetime",
+          "html",
+          "java",
+          "org",
+          "os",
+          "shutil",
+          "time",
+          "traceback",
+          "ui",
+          "zipfile"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "composer",
+          "settings",
+          "menu",
+          "send",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "mute_ls",
+      "name": "Мут в ЛС",
+      "version": "1.1",
+      "author": "@shit_plugins",
+      "category": "messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/mute_ls.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/mute_ls.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "mute_ls",
+        "name": "Мут в ЛС",
+        "version": "1.1",
+        "author": "@shit_plugins",
+        "description": "",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "hook_utils",
+          "java",
+          "json",
+          "org",
+          "re",
+          "time",
+          "traceback",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "composer",
+          "settings",
+          "menu",
+          "events/hooks",
+          "send",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "mute_person",
+      "name": "Mute Person",
+      "version": "2.0",
+      "author": "@van1lLove",
+      "category": "messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/mute_person.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/mute_person.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "mute_person",
+        "name": "Mute Person",
+        "version": "2.0",
+        "author": "@van1lLove",
+        "description": "Отключает уведомления от конкретного человека в чате, группе или канале - при этом уведомления от остальных участников продолжают приходить как обычно.",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "java",
+          "json",
+          "org",
+          "time",
+          "traceback",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "menu",
+          "events/hooks",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "n0transcriber",
+      "name": "n0transcriber",
+      "version": "1.1.0",
+      "author": "@n0white",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/n0transcriber.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/n0transcriber.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "n0transcriber",
+        "name": "n0transcriber",
+        "version": "1.1.0",
+        "author": "@n0white",
+        "description": "Transcribes voice messages via Groq Whisper with optional LLaMA cleanup.",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "hook_utils",
+          "java",
+          "requests",
+          "time",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks",
+          "network",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "number_in_profile_randomizer_rn",
+      "name": "Profile Number",
+      "version": "1.7.5",
+      "author": "Reworked for AyuGram",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/number_in_profile_randomizer_rn.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/number_in_profile_randomizer_rn.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "number_in_profile_randomizer_rn",
+        "name": "Profile Number",
+        "version": "1.7.5",
+        "author": "Reworked for AyuGram",
+        "description": "Показывает заданный номер только в профиле вашего аккаунта",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "hook_utils",
+          "java",
+          "org",
+          "re",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "paranoia",
+      "name": "Paranoia",
+      "version": "1.2.0",
+      "author": "@scorpiovn_sc",
+      "category": "privacy/messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/paranoia.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/paranoia.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "paranoia",
+        "name": "Paranoia",
+        "version": "1.2.0",
+        "author": "@scorpiovn_sc",
+        "description": "Предотвращает случайную отправку несуществующих команд, начинающихся с ",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "send",
+          "ui"
+        ]
+      },
+      "status": "success",
+      "portability": "ported",
+      "port": "ported/corpus/paranoia.rgplug",
+      "grants": [
+        "composer",
+        "send",
+        "ui"
+      ],
+      "smoke": {
+        "mock": {
+          "ui.alert": "confirm",
+          "telegram.sendMessage": null
+        },
+        "action": "var p=__rgResolvePluginInstance(); p.on_plugin_load(); globalThis.smokeResult=p.on_will_send_text({text:'.hello',peerId:'123'});",
+        "check": "smokeResult.cancel===true && hostCalls.some(c=>c[0]==='telegram.sendMessage')"
+      },
+      "reason": null,
+      "missingApis": [],
+      "note": "AlertDialogBuilder replaced by confirm; Android fragment callbacks replaced by spawn task"
+    },
+    {
+      "id": "plugin_share",
+      "name": "Plugin Share",
+      "version": "2.0",
+      "author": "@itNotMax - @MaxExteraPlugins",
+      "category": "messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/plugin_share.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/plugin_share.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "plugin_share",
+        "name": "Plugin Share",
+        "version": "2.0",
+        "author": "@itNotMax - @MaxExteraPlugins",
+        "description": "Share all installed plugins at once to any chat.",
+        "imports": [
+          "android",
+          "android_utils",
+          "ast",
+          "base_plugin",
+          "client_utils",
+          "file_utils",
+          "java",
+          "org",
+          "os",
+          "time",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "send",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "plugin_verifier",
+      "name": "Plugin Verifier",
+      "version": "2.4.8",
+      "author": "@JasonVurhyz",
+      "category": "plugin-utils",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/plugin_verifier.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/plugin_verifier.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "plugin_verifier",
+        "name": "Plugin Verifier",
+        "version": "2.4.8",
+        "author": "@JasonVurhyz",
+        "description": "Интеллектуальная локальная верификация и глубокий анализ плагинов",
+        "imports": [
+          "android",
+          "android_utils",
+          "androidx",
+          "ast",
+          "base64",
+          "base_plugin",
+          "binascii",
+          "client_utils",
+          "datetime",
+          "gzip",
+          "hashlib",
+          "hook_utils",
+          "io",
+          "java",
+          "json",
+          "org",
+          "os",
+          "re",
+          "requests",
+          "sqlite3",
+          "struct",
+          "threading",
+          "typing",
+          "ui",
+          "zipfile",
+          "zlib"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks",
+          "network",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "plugstonav",
+      "name": "Plugins Tab",
+      "version": "1.3.1",
+      "author": "@limeplug",
+      "category": "ui/appearance",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/plugstonav.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/plugstonav.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "plugstonav",
+        "name": "Plugins Tab",
+        "version": "1.3.1",
+        "author": "@limeplug",
+        "description": "Adds a Plugins item to the bottom navigation bar.",
+        "imports": [
+          "base64",
+          "base_plugin",
+          "java",
+          "org",
+          "zlib"
+        ],
+        "dex": true,
+        "androidHooks": false,
+        "features": [
+          "files",
+          "dex"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "dex",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Embedded DEX / Android runtime",
+      "missingApis": [
+        "Android Java VM / DEX class loader"
+      ]
+    },
+    {
+      "id": "readall",
+      "name": "Read All",
+      "version": "1.0",
+      "author": "@kvucoplugins",
+      "category": "messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/readall.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/readall.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "readall",
+        "name": "Read All",
+        "version": "1.0",
+        "author": "@kvucoplugins",
+        "description": "Adds a «Read all» button to the drawer.",
+        "imports": [
+          "base_plugin",
+          "client_utils",
+          "java",
+          "org",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "menu",
+          "ui"
+        ]
+      },
+      "status": "success",
+      "portability": "ported",
+      "port": "ported/corpus/readall.rgplug",
+      "grants": [
+        "menus",
+        "manage",
+        "ui"
+      ],
+      "smoke": {
+        "mock": {
+          "telegram.markAllChatsRead": true
+        },
+        "action": "var p=__rgResolvePluginInstance(); p.on_plugin_load(); rgMenuAction({});",
+        "check": "hostCalls.some(c=>c[0]==='telegram.markAllChatsRead')"
+      },
+      "reason": null,
+      "missingApis": [],
+      "note": "Android messages_storage.readAllDialogs replaced by generic markAllChatsRead"
+    },
+    {
+      "id": "send_file_text",
+      "name": "FileText",
+      "version": "1.0.2",
+      "author": "@RnPlugins",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/send_file_text.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/send_file_text.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "send_file_text",
+        "name": "FileText",
+        "version": "1.0.2",
+        "author": "@RnPlugins",
+        "description": "",
+        "imports": [
+          "base64",
+          "base_plugin",
+          "dalvik",
+          "hook_utils",
+          "java",
+          "org",
+          "ui"
+        ],
+        "dex": true,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "dex"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "dex",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Embedded DEX / Android runtime",
+      "missingApis": [
+        "Android Java VM / DEX class loader"
+      ]
+    },
+    {
+      "id": "sherlock_menu_integration",
+      "name": "Sherlock Menu Integration",
+      "version": "1.4.0",
+      "author": "@UseLabBot",
+      "category": "network/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/sherlock_menu_integration.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/sherlock_menu_integration.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "sherlock_menu_integration",
+        "name": "Sherlock Menu Integration",
+        "version": "1.4.0",
+        "author": "@UseLabBot",
+        "description": "Ищет аккаунты пользователя по никнейму в соцсетях через меню профиля (с проверкой под каждый сайт).",
+        "imports": [
+          "android_utils",
+          "asyncio",
+          "base_plugin",
+          "client_utils",
+          "concurrent",
+          "json",
+          "random",
+          "re",
+          "time",
+          "typing",
+          "ui",
+          "urllib",
+          "zwylib"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "menu",
+          "send",
+          "network",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "third-party-dependency",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Depends on ZwyLib third-party plugin runtime",
+      "missingApis": [
+        "ZwyLib plugin dependency runtime"
+      ]
+    },
+    {
+      "id": "smart_sender",
+      "name": "Smart Sender",
+      "version": "4.0",
+      "author": "@van1lLove",
+      "category": "messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/smart_sender.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/smart_sender.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "smart_sender",
+        "name": "Smart Sender",
+        "version": "4.0",
+        "author": "@van1lLove",
+        "description": "Добавляет в меню предпросмотра отправки (MessageSendPreview) пункт «когда будет прочитано» — сообщение отправится автоматически, как только собеседник прочитает",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "hook_utils",
+          "java",
+          "org",
+          "threading",
+          "time",
+          "traceback",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "smartdowloader_plugin",
+      "name": "Smart Downloader",
+      "version": "1.0 [beta]",
+      "author": "@whyfantiq",
+      "category": "plugin-utils",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/smartdowloader_plugin.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/smartdowloader_plugin.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "smartdowloader_plugin",
+        "name": "Smart Downloader",
+        "version": "1.0 [beta]",
+        "author": "@whyfantiq",
+        "description": "",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "file_utils",
+          "java",
+          "org",
+          "os",
+          "re",
+          "requests",
+          "time",
+          "traceback",
+          "typing",
+          "ui",
+          "yt_dlp"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "settings",
+          "menu",
+          "send",
+          "network",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-ui",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android Telegram controllers/views or native Python dependencies",
+      "missingApis": [
+        "Android View/controller APIs",
+        "Raw TL/messages controller",
+        "PIL/image processing runtime"
+      ]
+    },
+    {
+      "id": "songlinker",
+      "name": "Song Linker",
+      "version": "1.0.2",
+      "author": "@thrzxd • @kotilnya",
+      "category": "network/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/songlinker.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/songlinker.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "songlinker",
+        "name": "Song Linker",
+        "version": "1.0.2",
+        "author": "@thrzxd • @kotilnya",
+        "description": "Converts a link into hypertext.",
+        "imports": [
+          "base_plugin",
+          "client_utils",
+          "java",
+          "org",
+          "re",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "settings",
+          "send",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "partial-android",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Requires webpage preview metadata from Android send params (not exposed in iOS compose event) and Java/TL entity editing",
+      "missingApis": [
+        "Webpage preview metadata in composer hook",
+        "Entity rewriting API"
+      ]
+    },
+    {
+      "id": "spam_collapse",
+      "name": "Spam Collapse",
+      "version": "1.0",
+      "author": "@dekma0091 && @DefinitelyNotDekma",
+      "category": "messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/spam_collapse.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/spam_collapse.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "spam_collapse",
+        "name": "Spam Collapse",
+        "version": "1.0",
+        "author": "@dekma0091 && @DefinitelyNotDekma",
+        "description": "Сворачивает повторяющиеся спам-сообщения / Collapses repeated spam messages",
+        "imports": [
+          "base64",
+          "base_plugin",
+          "dalvik",
+          "java",
+          "org",
+          "ui",
+          "zlib"
+        ],
+        "dex": true,
+        "androidHooks": false,
+        "features": [
+          "settings",
+          "dex"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "dex",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Embedded DEX / Android runtime",
+      "missingApis": [
+        "Android Java VM / DEX class loader"
+      ]
+    },
+    {
+      "id": "spam_troll",
+      "name": "Spam",
+      "version": "1.1.0",
+      "author": "@Xewonsik",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/spam_troll.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/spam_troll.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "spam_troll",
+        "name": "Spam",
+        "version": "1.1.0",
+        "author": "@Xewonsik",
+        "description": "",
+        "imports": [
+          "base_plugin",
+          "client_utils",
+          "random",
+          "threading",
+          "time",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "settings",
+          "send",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "policy",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Unattended message flood: iOS deliberately requires confirmation for each Telegram send, so automated spam is not ported",
+      "missingApis": [
+        "Bypass of per-send user confirmation (intentionally unavailable)"
+      ]
+    },
+    {
+      "id": "speedtest",
+      "name": "SpeedTest",
+      "version": "",
+      "author": "@ArThirtyFour | @KangelPlugins",
+      "category": "network/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/speedtest.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/speedtest.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "speedtest",
+        "name": "SpeedTest",
+        "version": "",
+        "author": "@ArThirtyFour | @KangelPlugins",
+        "description": "Плагин для тестирования скорости интернета [.speedtest]",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "datetime",
+          "java",
+          "markdown_utils",
+          "os",
+          "requests",
+          "time",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "settings",
+          "send",
+          "network",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "portable-candidate",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Needs large upload test (>2 MB fetch payload cap) and background work; not yet ported",
+      "missingApis": [
+        "Larger fetch upload limit or streaming upload",
+        "Port not written in this pass"
+      ]
+    },
+    {
+      "id": "steam",
+      "name": "Steam",
+      "version": "1.6.0",
+      "author": "@KangelPlugins & @MGEPlugins",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/steam.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/steam.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "steam",
+        "name": "Steam",
+        "version": "1.6.0",
+        "author": "@KangelPlugins & @MGEPlugins",
+        "description": "🎮 Shows the current game on Steam\\n\\n📋 Commands:\\n• [.nowsteam/.snp] — current game\\n• [.slibrary] — games library\\n• [.sflibrary] — full library\\n\\n🎨 Design by",
+        "imports": [
+          "PIL",
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "datetime",
+          "io",
+          "java",
+          "json",
+          "markdown_utils",
+          "org",
+          "os",
+          "requests",
+          "threading",
+          "time",
+          "traceback",
+          "typing",
+          "ui",
+          "uuid"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "composer",
+          "settings",
+          "send",
+          "network",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "temp_sub",
+      "name": "TempSub",
+      "version": "1.5",
+      "author": "@itNotMax - @MaxExteraPlugins",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/temp_sub.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/temp_sub.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "temp_sub",
+        "name": "TempSub",
+        "version": "1.5",
+        "author": "@itNotMax - @MaxExteraPlugins",
+        "description": "Временные подписки на каналы с автоматической отпиской по расписанию.",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "datetime",
+          "hook_utils",
+          "json",
+          "org",
+          "time",
+          "traceback",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "menu",
+          "events/hooks",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "text_animation",
+      "name": "Text Animation",
+      "version": "11.0",
+      "author": "@itskotovski & @mishabotov",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/text_animation.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/text_animation.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "text_animation",
+        "name": "Text Animation",
+        "version": "11.0",
+        "author": "@itskotovski & @mishabotov",
+        "description": "оживляет набор текста: буквы мягко появляются, курсор плывёт, а стёртые символы красиво рассыпаются",
+        "imports": [
+          "android_utils",
+          "base64",
+          "base_plugin",
+          "hashlib",
+          "java",
+          "json",
+          "org",
+          "os",
+          "shutil",
+          "threading",
+          "typing",
+          "ui"
+        ],
+        "dex": true,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "files",
+          "dex"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "dex",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Embedded DEX / Android runtime",
+      "missingApis": [
+        "Android Java VM / DEX class loader"
+      ]
+    },
+    {
+      "id": "tg_linkkit",
+      "name": "TG LinkKit",
+      "version": "1.3.9",
+      "author": "@qzy_moderator",
+      "category": "network/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/tg_linkkit.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/tg_linkkit.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "tg_linkkit",
+        "name": "TG LinkKit",
+        "version": "1.3.9",
+        "author": "@qzy_moderator",
+        "description": "Копирует ссылки, mention, QR и Ultimate-карточку Telegram-профиля/чата.",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "java",
+          "json",
+          "org",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "settings",
+          "menu",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-ui",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android Telegram controllers/views or native Python dependencies",
+      "missingApis": [
+        "Android View/controller APIs",
+        "Raw TL/messages controller",
+        "PIL/image processing runtime"
+      ]
+    },
+    {
+      "id": "voice_changer_rust",
+      "name": "Voice Changer (Rust DSP)",
+      "version": "1.0.0",
+      "author": "@mraniv & @anivdev",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/voice_changer_rust.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/voice_changer_rust.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "voice_changer_rust",
+        "name": "Voice Changer (Rust DSP)",
+        "version": "1.0.0",
+        "author": "@mraniv & @anivdev",
+        "description": "Change voice in voice messages using native Rust DSP.",
+        "imports": [
+          "android_utils",
+          "array",
+          "audioop",
+          "base64",
+          "base_plugin",
+          "client_utils",
+          "ctypes",
+          "hook_utils",
+          "java",
+          "math",
+          "os",
+          "platform",
+          "struct",
+          "threading",
+          "time",
+          "traceback",
+          "typing",
+          "ui",
+          "zlib"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "menu",
+          "events/hooks",
+          "send",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "zwyNoForwardLimit",
+      "name": "NoForwardLimit",
+      "version": "2.0.3",
+      "author": "@zwylair",
+      "category": "messages",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/zwyNoForwardLimit.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/zwyNoForwardLimit.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "zwyNoForwardLimit",
+        "name": "NoForwardLimit",
+        "version": "2.0.3",
+        "author": "@zwylair",
+        "description": "",
+        "imports": [
+          "android",
+          "android_utils",
+          "asyncio",
+          "base64",
+          "base_plugin",
+          "client_utils",
+          "dalvik",
+          "dataclasses",
+          "java",
+          "lzma",
+          "org",
+          "random",
+          "typing",
+          "ui",
+          "zwylib"
+        ],
+        "dex": true,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "menu",
+          "send",
+          "ui",
+          "dex"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "dex",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Embedded DEX / Android runtime",
+      "missingApis": [
+        "Android Java VM / DEX class loader"
+      ]
+    },
+    {
+      "id": "zwylib",
+      "name": "ZwyLib",
+      "version": "2.0.10",
+      "author": "@zwylair",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/zwylib.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/fan-world-me/extragram_plugins/main/plugins/zwylib.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "zwylib",
+        "name": "ZwyLib",
+        "version": "2.0.10",
+        "author": "@zwylair",
+        "description": "",
+        "imports": [
+          "android",
+          "android_utils",
+          "asyncio",
+          "base_plugin",
+          "client_utils",
+          "collections",
+          "com",
+          "copy",
+          "dataclasses",
+          "de",
+          "extera_utils",
+          "file_utils",
+          "hook_utils",
+          "inspect",
+          "java",
+          "json",
+          "logging",
+          "markdown_utils",
+          "org",
+          "os",
+          "packaging",
+          "plugin_settings",
+          "re",
+          "shlex",
+          "sys",
+          "threading",
+          "traceback",
+          "types",
+          "typing",
+          "typing_extensions",
+          "ui",
+          "zlib",
+          "zwylib_companion"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "composer",
+          "settings",
+          "send",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "extera_custom_name_icon",
+      "name": "Custom Name & Icon",
+      "version": "1.1",
+      "author": "@AlexeiCrystal",
+      "category": "ui/appearance",
+      "source": "https://raw.githubusercontent.com/AlexeiCrystal/extera-plugins/main/extera-custom-name-icon.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/AlexeiCrystal/extera-plugins/main/extera-custom-name-icon.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "extera_custom_name_icon",
+        "name": "Custom Name & Icon",
+        "version": "1.1",
+        "author": "@AlexeiCrystal",
+        "description": "",
+        "imports": [
+          "android",
+          "base64",
+          "base_plugin",
+          "client_utils",
+          "hook_utils",
+          "java",
+          "org",
+          "typing",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "extera_easter_eggs_protector",
+      "name": "Easter Eggs Protector",
+      "version": "2.0",
+      "author": "@ayugram_easter",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/AlexeiCrystal/extera-plugins/main/extera-easter-eggs-protector.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/AlexeiCrystal/extera-plugins/main/extera-easter-eggs-protector.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "extera_easter_eggs_protector",
+        "name": "Easter Eggs Protector",
+        "version": "2.0",
+        "author": "@ayugram_easter",
+        "description": "",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "com",
+          "hook_utils",
+          "intents",
+          "java",
+          "org",
+          "time",
+          "traceback",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "extera_no_feed_ads",
+      "name": "No Feed Ads",
+      "version": "1.0",
+      "author": "@AlexeiCrystal",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/AlexeiCrystal/extera-plugins/main/extera-no-feed-ads.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/AlexeiCrystal/extera-plugins/main/extera-no-feed-ads.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "extera_no_feed_ads",
+        "name": "No Feed Ads",
+        "version": "1.0",
+        "author": "@AlexeiCrystal",
+        "description": "",
+        "imports": [
+          "base_plugin",
+          "client_utils",
+          "hook_utils",
+          "java"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "events/hooks"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "direct",
+      "name": "Direct Links",
+      "version": "1.0.0",
+      "author": "@moonuserbot",
+      "category": "network/tools",
+      "source": "https://raw.githubusercontent.com/The-MoonTg-project/extera-plugins/main/plugins/direct.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/The-MoonTg-project/extera-plugins/main/plugins/direct.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "direct",
+        "name": "Direct Links",
+        "version": "1.0.0",
+        "author": "@moonuserbot",
+        "description": "Direct link generator and premium features",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "html",
+          "java",
+          "json",
+          "markdown_utils",
+          "org",
+          "re",
+          "requests",
+          "typing",
+          "urllib"
+        ],
+        "dex": false,
+        "androidHooks": false,
+        "features": [
+          "composer",
+          "send",
+          "network"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "portable-candidate",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "HTML scraping/premium direct-link resolver needs async fetch rewrite and HTML parser shims; not yet ported",
+      "missingApis": [
+        "HTMLParser shim",
+        "Port not written in this pass"
+      ]
+    },
+    {
+      "id": "premium",
+      "name": "Premium",
+      "version": "1.0.0",
+      "author": "@moonuserbot",
+      "category": "messages/automation",
+      "source": "https://raw.githubusercontent.com/The-MoonTg-project/extera-plugins/main/plugins/premium.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/The-MoonTg-project/extera-plugins/main/plugins/premium.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "premium",
+        "name": "Premium",
+        "version": "1.0.0",
+        "author": "@moonuserbot",
+        "description": "Enable local Telegram premium",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "java",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "composer",
+          "settings",
+          "events/hooks",
+          "send"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "EasyShortcuts",
+      "name": "Easy Shortcuts",
+      "version": "1.3.9",
+      "author": "@meiji_dev • @meijinolife",
+      "category": "network/tools",
+      "source": "https://raw.githubusercontent.com/chizumeiji/ExteraPlugins/main/EasyShortcuts/easyshortcuts.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/chizumeiji/ExteraPlugins/main/EasyShortcuts/easyshortcuts.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "EasyShortcuts",
+        "name": "Easy Shortcuts",
+        "version": "1.3.9",
+        "author": "@meiji_dev • @meijinolife",
+        "description": "Ultimate text automation with triggers, collections.",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "datetime",
+          "hook_utils",
+          "java",
+          "json",
+          "org",
+          "os",
+          "re",
+          "socket",
+          "struct",
+          "threading",
+          "time",
+          "typing",
+          "ui",
+          "urllib"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks",
+          "send",
+          "network",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "latex_plugin",
+      "name": "LaTeX",
+      "version": "1.3.0",
+      "author": "@MGPlugins",
+      "category": "network/tools",
+      "source": "https://raw.githubusercontent.com/chizumeiji/ExteraPlugins/main/LaTeX/LaTeX.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/chizumeiji/ExteraPlugins/main/LaTeX/LaTeX.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "latex_plugin",
+        "name": "LaTeX",
+        "version": "1.3.0",
+        "author": "@MGPlugins",
+        "description": "Native LaTeX rendering for chats. Wrap your formulas in $$...$$ (e.g. $$E=mc^2$$) to see them rendered inline. Type ",
+        "imports": [
+          "android",
+          "android_utils",
+          "base_plugin",
+          "client_utils",
+          "concurrent",
+          "hashlib",
+          "hook_utils",
+          "java",
+          "org",
+          "os",
+          "re",
+          "threading",
+          "ui",
+          "urllib",
+          "xml"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks",
+          "send",
+          "network",
+          "files",
+          "ui"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    },
+    {
+      "id": "audiovizualizer_plugin",
+      "name": "Audio Visualizer",
+      "version": "2.8.0",
+      "author": "@MGPlugins",
+      "category": "media/tools",
+      "source": "https://raw.githubusercontent.com/chizumeiji/ExteraPlugins/main/audiovizualizer/audiovizualizer.plugin",
+      "sourceUrl": "https://raw.githubusercontent.com/chizumeiji/ExteraPlugins/main/audiovizualizer/audiovizualizer.plugin",
+      "public": true,
+      "analysis": {
+        "pluginId": "audiovizualizer_plugin",
+        "name": "Audio Visualizer",
+        "version": "2.8.0",
+        "author": "@MGPlugins",
+        "description": "",
+        "imports": [
+          "android_utils",
+          "base_plugin",
+          "hook_utils",
+          "java",
+          "math",
+          "org",
+          "os",
+          "pathlib",
+          "requests",
+          "threading",
+          "ui"
+        ],
+        "dex": false,
+        "androidHooks": true,
+        "features": [
+          "settings",
+          "events/hooks",
+          "network",
+          "files"
+        ]
+      },
+      "status": "not_ported",
+      "portability": "android-hooks",
+      "port": null,
+      "grants": [],
+      "smoke": null,
+      "reason": "Android method/field hooks, request hooks or Java proxies",
+      "missingApis": [
+        "Android method/field hook API",
+        "Java proxy/dynamic_proxy",
+        "Raw TL request/response hooks"
+      ]
+    }
+  ]
+}

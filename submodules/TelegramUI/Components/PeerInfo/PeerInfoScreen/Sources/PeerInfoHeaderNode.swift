@@ -714,6 +714,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         var credibilityIcon: CredibilityIcon = .none
         var verifiedIcon: CredibilityIcon = .none
         var statusIcon: CredibilityIcon = .none
+        let isPremium = RGLocalPremiumSettings.isPremiumForProfile(peer, accountPeerId: self.context.account.peerId)
         if let peer {
             if peer.id == self.context.account.peerId && !self.isSettings && !self.isMyProfile && !RGLocalPremiumSettings.isEnabled {
                 credibilityIcon = .none
@@ -723,7 +724,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 credibilityIcon = .scam
             } else if let emojiStatus = peer.emojiStatus {
                 statusIcon = .emojiStatus(emojiStatus)
-            } else if (peer.isPremium || RGLocalPremiumSettings.isEnabled) && !premiumConfiguration.isPremiumDisabled && (peer.id != self.context.account.peerId || self.isSettings || self.isMyProfile || RGLocalPremiumSettings.isEnabled) {
+            } else if isPremium && !premiumConfiguration.isPremiumDisabled {
                 credibilityIcon = .premium
             } else {
                 credibilityIcon = .none
@@ -1259,7 +1260,6 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         let expandedAvatarListSize = CGSize(width: width, height: expandedAvatarListHeight)
                 
-        var isPremium = false
         var isVerified = false
         var isFake = false
         let titleStringText: String
@@ -1273,7 +1273,6 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         var panelSubtitleString: (text: String, attributes: MultiScaleTextState.Attributes)?
         let usernameString: (text: String, attributes: MultiScaleTextState.Attributes)
         if let peer = peer {
-            isPremium = peer.isPremium
             isVerified = peer.isVerified
             isFake = peer.isFake || peer.isScam
         }

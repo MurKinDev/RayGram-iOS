@@ -171,6 +171,16 @@ final class PendingMessageActionsTable: Table {
         return ids
     }
 
+    func actionIds(type: PendingMessageActionType, peerId: PeerId, namespace: MessageId.Namespace) -> [MessageId] {
+        let start = self.reverseKey(id: MessageId(peerId: peerId, namespace: namespace, id: 0), actionType: type).prefix(1 + 4 + 8 + 4)
+        var ids: [MessageId] = []
+        self.valueBox.range(self.table, start: start, end: start.successor, keys: { key in
+            ids.append(getReverseId(key))
+            return true
+        }, limit: 0)
+        return ids
+    }
+
     func getActions(type: PendingMessageActionType) -> [PendingMessageActionsEntry] {
         var entries: [PendingMessageActionsEntry] = []
         for id in self.actionIds(type: type) {

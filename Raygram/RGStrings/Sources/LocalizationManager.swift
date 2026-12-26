@@ -1,6 +1,5 @@
 import Foundation
 
-// Assuming NGLogging and AppBundle are custom modules, they are imported here.
 import RGLogging
 import AppBundle
 
@@ -14,7 +13,6 @@ public class RGLocalizationManager {
     
     private let appBundle: Bundle
     private var localizations: [String: [String: String]] = [:]
-    private var webLocalizations: [String: [String: String]] = [:]
     private let fallbackMappings: [String: String] = [
         // "from": "to"
         "zh-hant": "zh-hans",
@@ -24,7 +22,7 @@ public class RGLocalizationManager {
         "sdh": "ku"
     ]
     
-    private init(fetchLocale: String = SGFallbackLocale) {
+    private init() {
         self.appBundle = getAppBundle()
         // Iterating over all the app languages and loading RGLocalizable.strings
         self.appBundle.localizations.forEach { locale in
@@ -32,8 +30,6 @@ public class RGLocalizationManager {
                 localizations[locale] = loadLocalDictionary(for: locale)
             }
         }
-        // Downloading one specific locale
-        self.downloadLocale(fetchLocale)
     }
     
     public func localizedString(_ key: String, _ locale: String = SGFallbackLocale, args: CVarArg...) -> String {
@@ -65,31 +61,6 @@ public class RGLocalizationManager {
         return dictionary
     }
     
-    public func downloadLocale(_ locale: String) {
-        #if DEBUG
-        SGLogger.shared.log("Strings", "DEBUG ignoring locale download: \(locale)")
-        if ({ return true }()) {
-            return
-        }
-        #endif
-        let sanitizedLocale = self.sanitizeLocale(locale)
-        guard let url = URL(string: self.getStringsUrl(for: sanitizedLocale)) else {
-            SGLogger.shared.log("Strings", "Invalid URL for locale: \(sanitizedLocale)")
-            return
-        }
-        
-        DispatchQueue.global(qos: .background).async {
-            if let localeDict = NSDictionary(contentsOf: url) as? [String: String] {
-                DispatchQueue.main.async {
-                    self.webLocalizations[sanitizedLocale] = localeDict
-                    SGLogger.shared.log("Strings", "Successfully downloaded locale \(sanitizedLocale)")
-                }
-            } else {
-                SGLogger.shared.log("Strings", "Failed to download \(sanitizedLocale)")
-            }
-        }
-    }
-    
     private func sanitizeLocale(_ locale: String) -> String {
         var sanitizedLocale = locale
         let rawSuffix = "-raw"
@@ -107,9 +78,6 @@ public class RGLocalizationManager {
     }
 
     private func findLocalizedString(forKey key: String, inLocale locale: String) -> String? {
-        if let string = self.webLocalizations[locale]?[key], !string.isEmpty {
-            return string
-        }
         if let string = self.localizations[locale]?[key], !string.isEmpty {
             return string
         }
@@ -118,11 +86,6 @@ public class RGLocalizationManager {
         }
         return self.localizations[SGFallbackLocale]?[key]
     }
-
-    private func getStringsUrl(for locale: String) -> String {
-        return "https://raw.githubusercontent.com/Raygram/Telegram-iOS/master/Raygram/RGStrings/Strings/\(locale).lproj/RGLocalizable.strings"
-    }
-
 }
 
 public let i18n = RGLocalizationManager.shared.localizedString

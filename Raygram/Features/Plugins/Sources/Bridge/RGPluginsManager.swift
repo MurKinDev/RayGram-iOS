@@ -190,6 +190,7 @@ final class RGPluginsManager {
         assert(Thread.isMainThread)
         self.stop(id)
         self.storage?.deletePlugin(id)
+        RGPluginSecretStore.clear(pluginID: id)
         self.failures.removeValue(forKey: id)
         self.logs.clear(pluginId: id)
         self.publishSnapshots()
@@ -255,6 +256,14 @@ final class RGPluginsManager {
         }
     }
 
+    func screenshot() {
+        assert(Thread.isMainThread)
+        let timestamp = Date().timeIntervalSince1970
+        for route in self.routingSnapshot().entries where route.runtime.snapshot.hookKinds.contains(.screenshot) {
+            route.runtime.invoke(.screenshot, payload: ["timestamp": .number(timestamp)])
+        }
+    }
+
     func routingSnapshot() -> Routes { self.routes.with { $0 } }
 
     private func select(_ context: AccountContext?) {
@@ -300,7 +309,7 @@ final class RGPluginsManager {
             }
             let token = UUID()
             let grants = Set(record.metadata.permissions.compactMap { RGPluginPermission(rawValue: $0.lowercased()) })
-            let host = RGPluginsHost(context: context, pluginName: record.metadata.name, currentChat: { [weak self] in
+            let host = RGPluginsHost(context: context, pluginID: id, paths: storage.paths, pluginName: record.metadata.name, currentChat: { [weak self] in
                 self?.chat
             }, isCurrentAccount: { [weak self, weak context] in
                 guard let self, let context else { return false }

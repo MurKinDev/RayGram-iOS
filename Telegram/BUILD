@@ -380,7 +380,7 @@ objc_library(
     ],
 )
 
-RGRESOURCES = ["//Raygram/RGSettingsUI:RGUIAssets", "//Raygram/RGPayWall:RGPayWallAssets", "//Raygram/RGAppBadgeAssets:RGAppBadgeAssets", "//Raygram/RGNY:RGNYAssets"] # MARK: Swiftgram
+RGRESOURCES = ["//Raygram/RGSettingsUI:RGUIAssets", "//Raygram/RGAppBadgeAssets:RGAppBadgeAssets", "//Raygram/RGNY:RGNYAssets"] # MARK: Swiftgram
 
 swift_library(
     name = "Lib",
@@ -569,8 +569,6 @@ associated_domains_fragment = "" if telegram_bundle_id not in official_bundle_id
     <string>applinks:telegram.me</string>
     <string>applinks:t.me</string>
     <string>applinks:*.t.me</string>
-    <string>applinks:raygram.app</string>
-    <string>webcredentials:raygram.app</string>
     <string>webcredentials:t.me</string>
     <string>webcredentials:telegram.org</string>
 </array>
@@ -2216,6 +2214,7 @@ plist_fragment(
                 <array>
                     <string>rgplug</string>
                     <string>rgplugin</string>
+                    <string>plugin</string>
                 </array>
             </dict>
         </dict>
@@ -2340,6 +2339,7 @@ ios_application(
     ],
     resources = [
         ":LaunchScreen",
+        "//Raygram/Features/Plugins:RGPythonResources",
         #":DefaultAppIcon",
     ] + ([":WidgetRuntimeExtension_ExtensionPoint"] if telegram_has_widget_runtime_extension else []),
     frameworks = [
@@ -2358,7 +2358,6 @@ ios_application(
     extensions = select({
         ":disableExtensionsSetting": [],
         "//conditions:default": [
-            # ":SGActionRequestHandler", # UX sucks https://t.me/swiftgramchat/7335 # MARK: Swiftgram
             ":ShareExtension",
             ":NotificationContentExtension",
             ":NotificationServiceExtension" + notificationServiceExtensionVersion,

@@ -86,7 +86,7 @@
   "menu.root.footer": "RayGram {version}",
   "menu.root.links": "Links",
   "menu.root.searchPlaceholder": "Search settings",
-  "menu.root.version": "Version {version}",
+  "menu.root.version": "Version: {version}",
   "menu.search.noResults": "Nothing found. Try another word.",
   "menu.section.messages.chats": "Chats",
   "menu.section.privacy.rayMode": "Ghost Mode",

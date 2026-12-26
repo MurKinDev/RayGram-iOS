@@ -2,7 +2,6 @@
 import RGLogging
 import RGSimpleSettings
 import RGStrings
-import RGAPIToken
 
 import Foundation
 import UIKit

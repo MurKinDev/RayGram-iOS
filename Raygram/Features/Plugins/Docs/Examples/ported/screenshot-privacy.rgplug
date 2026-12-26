@@ -1,0 +1,137 @@
+# @language python
+# @permissions decorations, menus, ui
+from raygram import BasePlugin, rg, Header, Divider, Switch, Selector, Input, Text
+
+__id__ = "org.example.port.screenshotprivacy"
+__name__ = "Screenshot Privacy"
+__version__ = "1.5.2"
+__author__ = "@idkwhatlhavetodotobewithyou & @meeownnews"
+__description__ = "Privacy masking mode for chats. iOS limitations: iOS cannot intercept the screenshot frame or selectively hook native chat header/avatar/time/name rendering, and cannot save a clean screenshot. This port provides the original settings keys/defaults (work_mode, hide_nicknames, hide_avatars, hide_time_mode, hide_tags, hide_pinned, hide_service_messages, hide_personal_info, show_chat_menu, language, placeholders, manual_masking) and a chat action menu «Screenshot mode» that masks message bubbles locally with a message decoration (alpha 0) until turned off; on_screenshot warns that automatic pre-screenshot masking is unavailable on iOS."
+
+
+class ScreenshotPrivacy(BasePlugin):
+    def _ru(self):
+        choice = int(self.get_setting("language", 0) or 0)
+        if choice == 1:
+            return True
+        if choice == 2:
+            return False
+        return str(rg.utils.language()).lower().startswith("ru")
+
+    def _t(self, ru, en):
+        return ru if self._ru() else en
+
+    def _menu_enabled(self):
+        return bool(self.get_setting("show_chat_menu", True))
+
+    def on_plugin_load(self):
+        if self._menu_enabled():
+            rg.menu.add({
+                "id": "screenshot-mode",
+                "location": "chatActionMenu",
+                "position": "top",
+                "text": self._t("Режим скриншота", "Screenshot mode"),
+                "icon": "lock",
+                "priority": 50,
+            }, self.toggle_mode)
+
+    async def toggle_mode(self, context):
+        new_state = not bool(self.get_setting("manual_masking", False))
+        self.set_setting("manual_masking", new_state, reload_settings=False)
+        await rg.ui.redrawAllMessages()
+        await rg.ui.bulletin(self._t(
+            "Режим скриншота включён" if new_state else "Режим скриншота выключен",
+            "Screenshot mode enabled" if new_state else "Screenshot mode disabled",
+        ))
+
+    async def on_screenshot(self, event):
+        if not self.get_setting("manual_masking", False):
+            await rg.ui.bulletin(self._t(
+                "Скриншот сделан. В iOS нельзя замазать кадр задним числом: включите «Режим скриншота» в меню чата заранее.",
+                "Screenshot taken. iOS cannot mask the captured frame afterwards: enable Screenshot mode from the chat menu beforehand.",
+            ))
+
+    def _masking_requested(self):
+        if not self.get_setting("manual_masking", False):
+            return False
+        return (
+            bool(self.get_setting("hide_nicknames", True))
+            or bool(self.get_setting("hide_avatars", True))
+            or int(self.get_setting("hide_time_mode", 0) or 0) != 3
+            or bool(self.get_setting("hide_tags", True))
+            or bool(self.get_setting("hide_pinned", True))
+            or bool(self.get_setting("hide_service_messages", False))
+            or bool(self.get_setting("hide_personal_info", True))
+        )
+
+    def on_message_decoration(self, event):
+        if self._masking_requested():
+            return {"alpha": 0.0}
+        return None
+
+    async def _refresh(self, value=None):
+        await rg.ui.redrawAllMessages()
+
+    async def _language_changed(self, value=None):
+        self.set_setting("language", int(value or 0), reload_settings=False)
+        await rg.ui.redrawAllMessages()
+
+    async def _menu_changed(self, value=None):
+        if self._menu_enabled():
+            rg.menu.add({
+                "id": "screenshot-mode",
+                "location": "chatActionMenu",
+                "position": "top",
+                "text": self._t("Режим скриншота", "Screenshot mode"),
+                "icon": "lock",
+                "priority": 50,
+            }, self.toggle_mode)
+        else:
+            rg.menu.remove("screenshot-mode")
+
+    async def _reset_defaults(self, view=None):
+        for key, value in (
+            ("work_mode", 0), ("hide_nicknames", True), ("hide_avatars", True),
+            ("hide_time_mode", 0), ("hide_tags", True), ("hide_pinned", True),
+            ("hide_service_messages", False), ("hide_personal_info", True),
+            ("show_chat_menu", True), ("language", 0), ("manual_masking", False),
+            ("nickname_placeholder", "User"), ("header_placeholder", "Contact"),
+        ):
+            self.set_setting(key, value, reload_settings=False)
+        await rg.ui.redrawAllMessages()
+        await rg.ui.bulletin(self._t("Настройки сброшены", "Settings reset"))
+
+    def create_settings(self):
+        return [
+            Header(self._t("Screenshot Privacy", "Screenshot Privacy")),
+            Divider(self._t(
+                "На iOS автоматическое замазывание кадра скриншота недоступно. Используйте «Режим скриншота» в меню чата: он скрывает пузыри сообщений локально.",
+                "iOS cannot mask the screenshot frame automatically. Use Screenshot mode in the chat menu to hide message bubbles locally.",
+            )),
+            Selector("language", self._t("Язык", "Language"), 0, ["Системный", "Русский", "English"], on_change=self._language_changed),
+            Switch("manual_masking", self._t("Режим скриншота", "Screenshot mode"), False, on_change=self._refresh),
+            Selector("work_mode", self._t("Когда замазывать", "When to mask"), 0, [
+                self._t("Во всех чатах", "All chats"),
+                self._t("В выбранных чатах", "Selected chats"),
+                self._t("Только вручную", "Manual only"),
+            ], on_change=self._refresh),
+            Header(self._t("Что скрывать", "What to hide")),
+            Switch("hide_nicknames", self._t("Имена", "Names"), True, on_change=self._refresh),
+            Switch("hide_avatars", self._t("Аватарки", "Avatars"), True, on_change=self._refresh),
+            Selector("hide_time_mode", self._t("Время сообщений", "Message time"), 0, [
+                self._t("Оставить галочки", "Keep ticks"),
+                self._t("Скрыть полностью", "Hide completely"),
+                self._t("Показывать 00:00", "Show 00:00"),
+                self._t("Не скрывать", "Do not hide"),
+            ], on_change=self._refresh),
+            Switch("hide_tags", self._t("Тэги и ранги", "Tags and ranks"), True, on_change=self._refresh),
+            Switch("hide_pinned", self._t("Закреплённое сообщение", "Pinned message"), True, on_change=self._refresh),
+            Switch("hide_service_messages", self._t("Убирать системные сообщения", "Hide service messages"), False, on_change=self._refresh),
+            Switch("hide_personal_info", self._t("Личные данные", "Personal data"), True, on_change=self._refresh),
+            Header(self._t("Шапка и плейсхолдеры", "Header and placeholders")),
+            Input("nickname_placeholder", self._t("Чем заменить имена", "Nickname placeholder"), "User"),
+            Input("header_placeholder", self._t("Чем заменить шапку", "Header placeholder"), "Contact"),
+            Switch("show_chat_menu", self._t("Кнопка в меню чата", "Chat menu button"), True, on_change=self._menu_changed),
+            Divider(),
+            Text(self._t("Сбросить настройки", "Reset settings"), icon="reset", red=True, on_click=self._reset_defaults),
+        ]

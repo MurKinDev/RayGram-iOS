@@ -14,6 +14,14 @@ import RGFeaturesShared
 /// account's live `isPremium`, so a Premium that appears or ends switches the engine on the fly; text
 /// that is already there stays, new transcriptions go to the new engine.
 public enum RGVoiceTranscription {
+    /// Ray never uses Premium transcription or a server fallback.
+    public static func localTranscript(path: String, locale: Locale) -> Signal<RGSpeechTranscript, RGSpeechError> {
+        RGSpeechRecognition.authorize() |> mapToSignalPromotingError { allowed -> Signal<RGSpeechTranscript, RGSpeechError> in
+            guard allowed else { return .fail(.notAuthorized) }
+            return RGSpeechRecognition.pass(path: path, locale: locale, localOnly: true)
+        }
+    }
+
     /// The transcribe button is shown to everyone.
     public static func showsTranscribeButton() -> Bool {
         return true

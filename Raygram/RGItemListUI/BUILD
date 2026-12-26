@@ -26,7 +26,6 @@ swift_library(
         "//Raygram/RGLogging:RGLogging",
         "//Raygram/RGSimpleSettings:RGSimpleSettings",
         "//Raygram/RGStrings:RGStrings",
-        "//Raygram/RGAPIToken:RGAPIToken",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/LegacyComponents:LegacyComponents",
     ],

@@ -82,7 +82,7 @@ struct RGSpoofEntry: ItemListNodeEntry {
         case let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .info(text):
-            return ItemListMultilineTextItem(presentationData: presentationData, text: text, enabledEntityTypes: [], sectionId: self.section, style: .blocks)
+            return ItemListMultilineTextItem(presentationData: presentationData, text: text, enabledEntityTypes: [], systemStyle: .glass, sectionId: self.section, style: .blocks)
         case let .action(title, destructive, enabled):
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: destructive ? .destructive : (enabled ? .generic : .disabled), alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 handlers.tap[id]?()

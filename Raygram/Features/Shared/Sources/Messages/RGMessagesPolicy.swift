@@ -102,8 +102,8 @@ public enum RGMessagesPolicy {
     /// The chat translation bar's request (`translateMessageIds`, TranslateUI) for an account without
     /// Premium when Telegram's server is the service: Telegram translates whole chats (by message ids)
     /// for Premium only, so the messages are sent as texts (`messages.translateText` with `text`, which
-    /// Telegram serves without Premium), up to 20 per request, one request after another — what
-    /// Swiftgram does (`translateMessagesViaText`). nil: upstream's request (Premium, or Google / the
+    /// Telegram serves without Premium), up to 20 per request, one request after another.
+    /// nil: upstream's request (Premium, or Google / the
     /// system service, which `RGTranslationHooks.translateMessages` answers).
     public static func translateChatWithoutPremium(account: Account, isPremium: Bool, messageIds: [MessageId], toLang: String) -> Signal<Never, NoError>? {
         if isPremium || messageIds.isEmpty || RGMessagesPolicy.translationService != .telegram {

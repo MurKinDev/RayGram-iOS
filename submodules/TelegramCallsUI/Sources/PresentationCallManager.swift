@@ -518,13 +518,23 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
                         guard error != nil, let strongSelf = self else {
                             return
                         }
-                        // CallKit refused the start action: the provider never performs it, so no
-                        // call object and no call screen ever appear. Without this the tap is a
-                        // silent no-op. The error itself is in the log ("error in requestTransaction").
-                        let (presentationData, present, _) = strongSelf.getDeviceAccessData()
-                        present(textAlertController(sharedContext: context.sharedContext, title: presentationData.strings.Call_StatusFailed, text: presentationData.strings.Call_SystemStartErrorMessage, actions: [
-                            TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
-                        ]), nil)
+                        // CallKit refused the start action, so the provider never performs it and no
+                        // call is created. Start the call in-app instead (as without system
+                        // integration) instead of leaving the tap a no-op. CallKit's completion
+                        // arrives off the main thread, so any UI must be presented there.
+                        Queue.mainQueue().async {
+                            let _ = strongSelf.startCall(context: context, peerId: peerId, isVideo: isVideo, integratedWithCallKit: false).start(next: { started in
+                                guard !started else {
+                                    return
+                                }
+                                Queue.mainQueue().async {
+                                    let (presentationData, present, _) = strongSelf.getDeviceAccessData()
+                                    present(textAlertController(sharedContext: context.sharedContext, title: presentationData.strings.Call_StatusFailed, text: presentationData.strings.Call_SystemStartErrorMessage, actions: [
+                                        TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
+                                    ]), nil)
+                                }
+                            })
+                        }
                     })
                 }))
             }
@@ -595,7 +605,8 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
         context: AccountContext,
         peerId: EnginePeer.Id,
         isVideo: Bool,
-        internalId: CallSessionInternalId = CallSessionInternalId()
+        internalId: CallSessionInternalId = CallSessionInternalId(),
+        integratedWithCallKit: Bool = true
     ) -> Signal<Bool, NoError> {
         let (presentationData, present, openSettings) = self.getDeviceAccessData()
         
@@ -673,10 +684,10 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
                         context: context,
                         audioSession: strongSelf.audioSession,
                         callSessionManager: context.account.callSessionManager,
-                        callKitIntegration: callKitIntegrationIfEnabled(
+                        callKitIntegration: integratedWithCallKit ? callKitIntegrationIfEnabled(
                             strongSelf.callKitIntegration,
                             settings: strongSelf.callSettings
-                        ),
+                        ) : nil,
                         serializedData: configuration.serializedData,
                         getDeviceAccessData: strongSelf.getDeviceAccessData,
                         initialState: nil,

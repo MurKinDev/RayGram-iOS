@@ -320,6 +320,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
     private var preloadStorySubscriptionsDisposable: Disposable?
     private var preloadStoryResourceDisposables: [MediaId: Disposable] = [:]
     
+    private let rgAssistantVisibility = MetaDisposable()
     private var sharedOpenStoryProgressDisposable = MetaDisposable()
     
     var currentTooltipUpdateTimer: Foundation.Timer?
@@ -647,13 +648,6 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                     tabsView.updateTabSwitchFraction(fraction: fraction, isDragging: strongSelf.chatListDisplayNode.mainContainerNode.isSwitchingCurrentItemFilterByDragging, transition: ComponentTransition(transition))
                 }
                 // MARK: Swiftgram
-                if strongSelf.tabContainerData?.1 == true {
-                    if let headerPanelsView = strongSelf.chatListDisplayNode.sgFoldersView.view as? HeaderPanelContainerComponent.View {
-                        if let tabsView = headerPanelsView.tabs as? HorizontalTabsComponent.View {
-                            tabsView.updateTabSwitchFraction(fraction: fraction, isDragging: strongSelf.chatListDisplayNode.mainContainerNode.isSwitchingCurrentItemFilterByDragging, transition: ComponentTransition(transition))
-                        }
-                    }
-                }
                 let switchingToFilterId: Int32
                 switch (filter) {
                     case let .filter(filterId):
@@ -735,6 +729,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         self.preloadStorySubscriptionsDisposable?.dispose()
         self.storyProgressDisposable?.dispose()
         self.storiesPostingAvailabilityDisposable?.dispose()
+        self.rgAssistantVisibility.dispose()
         self.sharedOpenStoryProgressDisposable.dispose()
         for (_, disposable) in self.preloadStoryResourceDisposables {
             disposable.dispose()
@@ -2102,20 +2097,11 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             if self.previewing {
                 self.storiesReady.set(.single(true))
             } else {
-                // MARK: Swiftgram
-                let hideStoriesSignal = sgSimpleSettingsBoolSignal(.hideStories, defaultValue: false)
-                
-                self.storySubscriptionsDisposable = (combineLatest(rgChatListStorySubscriptions(self.context.engine.messages.storySubscriptions(isHidden: self.location == .chatList(groupId: .archive)), context: self.context), hideStoriesSignal) // RAY: features may hide stories (RGChatListHooks.storySubscriptions)
-                |> deliverOnMainQueue).startStrict(next: { [weak self] rawStorySubscriptions, hideStories in
+                self.storySubscriptionsDisposable = (rgChatListStorySubscriptions(self.context.engine.messages.storySubscriptions(isHidden: self.location == .chatList(groupId: .archive)), context: self.context)
+                |> deliverOnMainQueue).startStrict(next: { [weak self] rawStorySubscriptions in
                     guard let self else {
                         return
                     }
-                    var rawStorySubscriptions = rawStorySubscriptions
-                    if hideStories {
-                        rawStorySubscriptions = EngineStorySubscriptions(accountItem: nil, items: [], hasMoreToken: nil)
-                    }
-                    //
-                    
                     self.rawStorySubscriptions = rawStorySubscriptions
                     var items: [EngineStorySubscriptions.Item] = []
                     if self.shouldFixStorySubscriptionOrder {
@@ -2312,6 +2298,11 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         if case .chatList(.root) = self.location, !self.previewing, !self.isSideList {
+            if let visibility = RGChatListHooks.headerAssistantVisible.handlers.first {
+                self.rgAssistantVisibility.set((visibility(self.context) |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+                    self?.requestLayout(transition: .immediate)
+                }))
+            }
             self.isOnScreenForListViews = true
             if self.inForegroundDisposable == nil {
                 self.inForegroundDisposable = (self.context.sharedContext.applicationBindings.applicationInForeground
@@ -4011,23 +4002,12 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         let filterItems = rgChatListFilterItemsWithTabChanges(chatListFilterItems(context: self.context), context: self.context) // RAY: the tabs follow a hide-a-tab setting at once (RGChatListHooks.filterTabsChanges)
         var notifiedFirstUpdate = false
         
-        // MARK: Swiftgram
-        let experimentalUISettingsKey: ValueBoxKey = ApplicationSpecificSharedDataKeys.experimentalUISettings
-        let displayTabsAtBottomSignal = self.context.sharedContext.accountManager.sharedData(keys: Set([experimentalUISettingsKey]))
-        |> map { sharedData -> Bool in
-            let settings: ExperimentalUISettings = sharedData.entries[experimentalUISettingsKey]?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
-            return settings.foldersTabAtBottom
-        }
-        |> distinctUntilChanged
-        //
-        
         self.filterDisposable.set((combineLatest(queue: .mainQueue(),
-            displayTabsAtBottomSignal, // MARK: Swiftgram
             filterItems,
             self.context.account.postbox.peerView(id: self.context.account.peerId),
             self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false))
         )
-        |> deliverOnMainQueue).startStrict(next: { [weak self] displayTabsAtBottom, /* MARK: Swiftgram */ countAndFilterItems, peerView, limits in
+        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, peerView, limits in
             guard let strongSelf = self else {
                 return
             }
@@ -4100,7 +4080,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             // RAY: a tab hidden by RGChatListHooks.filterTabs must not stay selected
             selectedEntryId = rgChatListSelectedFilterTab(selectedEntryId, tabs: resolvedItems)
             let filtersLimit = isPremium == false ? limits.maxFoldersCount : nil
-            strongSelf.tabContainerData = (resolvedItems, displayTabsAtBottom, filtersLimit) // MARK: Swiftgram
+            strongSelf.tabContainerData = (resolvedItems, rgChatListFolderStrip(context: strongSelf.context).atBottom, filtersLimit)
             var availableFilters: [ChatListContainerNodeFilter] = []
             var hasAllChats = false
             for item in items {
@@ -7383,7 +7363,7 @@ private final class ChatListLocationContext {
         })
         
         // MARK: Swiftgram
-        let hideStoriesSignal = sgSimpleSettingsBoolSignal(.hideStories, defaultValue: false)
+        let hideStoriesSignal = rgChatListHideStories()
         //
         
         let passcode = context.sharedContext.accountManager.accessChallengeData()

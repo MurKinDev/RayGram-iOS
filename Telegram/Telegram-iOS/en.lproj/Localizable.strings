@@ -533,7 +533,7 @@
 "Conversation.Contact" = "Contact";
 "Conversation.BlockUser" = "Block User";
 "Conversation.UnblockUser" = "Unblock User";
-"Conversation.UnsupportedMedia" = "This message is not supported on your version of RayGram. Update the app to view:\nhttps://apps.apple.com/app/id6471879502";
+"Conversation.UnsupportedMedia" = "This version of RayGram can’t display this message. Check the project page for updates:\nhttps://github.com/MurKinDev/RayGram-iOS";
 "Conversation.EncryptionWaiting" = "Waiting for %@ to get online...";
 "Conversation.EncryptionProcessing" = "Exchanging encryption keys...";
 "Conversation.EmptyPlaceholder" = "No messages here yet...";
@@ -2916,8 +2916,8 @@ Unused sets are archived when you add more.";
 "SocksProxySetup.UseForCalls" = "Use for calls";
 "SocksProxySetup.UseForCallsHelp" = "Proxy servers may degrade the quality of your calls.";
 
-"InviteText.URL" = "https://apps.apple.com/app/id6471879502";
-"InviteText.SingleContact" = "Hey, I'm using RayGram to chat. Join me! Download it here: %@";
+"InviteText.URL" = "https://github.com/MurKinDev/RayGram-iOS";
+"InviteText.SingleContact" = "Hey, I'm using RayGram to chat. Learn more here: %@";
 "InviteText.ContactsCountText_1" = "Hey, I'm using RayGram to chat. Join me! Download it here: {url}";
 "InviteText.ContactsCountText_2" = "Hey, I'm using RayGram to chat – and so are 2 of our other contacts. Join us! Download it here: {url}";
 "InviteText.ContactsCountText_3_10" = "Hey, I'm using RayGram to chat – and so are %@ of our other contacts. Join us! Download it here: {url}";

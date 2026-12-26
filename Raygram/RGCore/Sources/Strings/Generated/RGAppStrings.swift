@@ -8850,7 +8850,7 @@ public enum RGAppStrings {
                 return RGLocalization.shared.string("menu.root.searchPlaceholder")
             }
 
-            /// Version {version}
+            /// Version: {version}
             public static func version(version: Swift.String) -> Swift.String {
                 return RGLocalization.shared.format("menu.root.version", [("version", version)])
             }
@@ -9597,6 +9597,2028 @@ public enum RGAppStrings {
             /// Pinned messages
             public static var pinned: Swift.String {
                 return RGLocalization.shared.string("notifications.menu.pinned")
+            }
+        }
+    }
+
+    public enum Ray {
+        /// Ray
+        public static var title: Swift.String {
+            return RGLocalization.shared.string("ray.title")
+        }
+
+        public enum Access {
+            /// Telegram actions
+            public static var actions: Swift.String {
+                return RGLocalization.shared.string("ray.access.actions")
+            }
+
+            /// Ray will ask before sending a message or making another change.
+            public static var actionsInfo: Swift.String {
+                return RGLocalization.shared.string("ray.access.actionsInfo")
+            }
+
+            /// All
+            public static var all: Swift.String {
+                return RGLocalization.shared.string("ray.access.all")
+            }
+
+            /// Changing permissions stops the current task and cancels pending approvals.
+            public static var changeResets: Swift.String {
+                return RGLocalization.shared.string("ray.access.changeResets")
+            }
+
+            /// Allow
+            public static var consentAllow: Swift.String {
+                return RGLocalization.shared.string("ray.access.consentAllow")
+            }
+
+            /// Cancel
+            public static var consentCancel: Swift.String {
+                return RGLocalization.shared.string("ray.access.consentCancel")
+            }
+
+            /// Sharing is on
+            public static var consentGranted: Swift.String {
+                return RGLocalization.shared.string("ray.access.consentGranted")
+            }
+
+            /// Enter a valid API address and model first
+            public static var consentInvalidUrl: Swift.String {
+                return RGLocalization.shared.string("ray.access.consentInvalidUrl")
+            }
+
+            /// At your request, Ray may send messages from private chats, groups and channels, including archived chats, to {model} at {address}. Excluded, secret and prote...
+            public static func consentMessage(model: Swift.String, address: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.access.consentMessage", [("model", model), ("address", address)])
+            }
+
+            /// Sharing is off
+            public static var consentRequired: Swift.String {
+                return RGLocalization.shared.string("ray.access.consentRequired")
+            }
+
+            /// Revoke consent
+            public static var consentRevoke: Swift.String {
+                return RGLocalization.shared.string("ray.access.consentRevoke")
+            }
+
+            /// Telegram data transfer
+            public static var consentTitle: Swift.String {
+                return RGLocalization.shared.string("ray.access.consentTitle")
+            }
+
+            /// Chat data
+            public static var data: Swift.String {
+                return RGLocalization.shared.string("ray.access.data")
+            }
+
+            /// None
+            public static var none: Swift.String {
+                return RGLocalization.shared.string("ray.access.none")
+            }
+
+            /// Excluded chats
+            public static var otherChats: Swift.String {
+                return RGLocalization.shared.string("ray.access.otherChats")
+            }
+
+            /// Ray can read private chats, groups and channels, including archived chats. Select chats to hide from Ray. Secret and protected chats are always hidden.
+            public static var otherChatsInfo: Swift.String {
+                return RGLocalization.shared.string("ray.access.otherChatsInfo")
+            }
+
+            /// Message access
+            public static var reading: Swift.String {
+                return RGLocalization.shared.string("ray.access.reading")
+            }
+
+            /// Telegram access
+            public static var sectionTitle: Swift.String {
+                return RGLocalization.shared.string("ray.access.sectionTitle")
+            }
+
+            /// Store Telegram context
+            public static var storage: Swift.String {
+                return RGLocalization.shared.string("ray.access.storage")
+            }
+
+            /// Context is saved on this device only when Ray history is on.
+            public static var storageInfo: Swift.String {
+                return RGLocalization.shared.string("ray.access.storageInfo")
+            }
+
+            /// Chats, data sharing and actions
+            public static var summary: Swift.String {
+                return RGLocalization.shared.string("ray.access.summary")
+            }
+
+            /// Allowed tools
+            public static var tools: Swift.String {
+                return RGLocalization.shared.string("ray.access.tools")
+            }
+
+            /// Enter names separated by commas, for example tg_search, tg_history. Leave blank to remove the filter.
+            public static var toolsInfo: Swift.String {
+                return RGLocalization.shared.string("ray.access.toolsInfo")
+            }
+
+            /// Data sharing
+            public static var transfer: Swift.String {
+                return RGLocalization.shared.string("ray.access.transfer")
+            }
+
+            /// Address: {address}
+            public static func transferAddress(address: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.access.transferAddress", [("address", address)])
+            }
+
+            /// Model: {model}
+            public static func transferModel(model: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.access.transferModel", [("model", model)])
+            }
+        }
+
+        public enum Action {
+            /// Cancel
+            public static var cancel: Swift.String {
+                return RGLocalization.shared.string("ray.action.cancel")
+            }
+        }
+
+        public enum Approval {
+            /// Account: {value}
+            public static func account(value: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.approval.account", [("value", value)])
+            }
+
+            /// Approve
+            public static var approve: Swift.String {
+                return RGLocalization.shared.string("ray.approval.approve")
+            }
+
+            /// Updating preview…
+            public static var awaitingPreview: Swift.String {
+                return RGLocalization.shared.string("ray.approval.awaitingPreview")
+            }
+
+            /// Cancel
+            public static var cancelEdit: Swift.String {
+                return RGLocalization.shared.string("ray.approval.cancelEdit")
+            }
+
+            /// Chat: {value}
+            public static func chat(value: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.approval.chat", [("value", value)])
+            }
+
+            /// Consequences: {value}
+            public static func consequences(value: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.approval.consequences", [("value", value)])
+            }
+
+            /// Deny
+            public static var deny: Swift.String {
+                return RGLocalization.shared.string("ray.approval.deny")
+            }
+
+            /// Edit
+            public static var edit: Swift.String {
+                return RGLocalization.shared.string("ray.approval.edit")
+            }
+
+            /// Text changed — a new confirmation is required
+            public static var editedNote: Swift.String {
+                return RGLocalization.shared.string("ray.approval.editedNote")
+            }
+
+            /// Confirmation expired
+            public static var expired: Swift.String {
+                return RGLocalization.shared.string("ray.approval.expired")
+            }
+
+            /// Sending decision…
+            public static var locked: Swift.String {
+                return RGLocalization.shared.string("ray.approval.locked")
+            }
+
+            /// Preview is unavailable
+            public static var noPreview: Swift.String {
+                return RGLocalization.shared.string("ray.approval.noPreview")
+            }
+
+            /// Recipient: {value}
+            public static func recipient(value: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.approval.recipient", [("value", value)])
+            }
+
+            /// Tap once — the action runs once. Check the recipient and text before confirming.
+            public static var repeatWarning: Swift.String {
+                return RGLocalization.shared.string("ray.approval.repeatWarning")
+            }
+
+            /// Reply to: {value}
+            public static func reply(value: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.approval.reply", [("value", value)])
+            }
+
+            /// Review changes
+            public static var saveEdit: Swift.String {
+                return RGLocalization.shared.string("ray.approval.saveEdit")
+            }
+
+            /// Source: {value}
+            public static func source(value: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.approval.source", [("value", value)])
+            }
+
+            /// Action: {value}
+            public static func subject(value: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.approval.subject", [("value", value)])
+            }
+
+            /// Target: {value}
+            public static func target(value: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.approval.target", [("value", value)])
+            }
+
+            /// Message text
+            public static var text: Swift.String {
+                return RGLocalization.shared.string("ray.approval.text")
+            }
+
+            /// Topic: {value}
+            public static func thread(value: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.approval.thread", [("value", value)])
+            }
+
+            /// Confirm action
+            public static var title: Swift.String {
+                return RGLocalization.shared.string("ray.approval.title")
+            }
+        }
+
+        public enum Chat {
+            /// The iteration limit is exhausted. Start a new dialog or refine the request.
+            public static var budget: Swift.String {
+                return RGLocalization.shared.string("ray.chat.budget")
+            }
+
+            /// Stopped
+            public static var cancelled: Swift.String {
+                return RGLocalization.shared.string("ray.chat.cancelled")
+            }
+
+            /// The dialog no longer fits the context window. Start a new dialog.
+            public static var contextOverflow: Swift.String {
+                return RGLocalization.shared.string("ray.chat.contextOverflow")
+            }
+
+            /// Delete dialog
+            public static var deleteSession: Swift.String {
+                return RGLocalization.shared.string("ray.chat.deleteSession")
+            }
+
+            /// Ray is off. Enable it in Ray settings.
+            public static var disabled: Swift.String {
+                return RGLocalization.shared.string("ray.chat.disabled")
+            }
+
+            /// {seconds} s
+            public static func duration(seconds: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.chat.duration", [("seconds", seconds)])
+            }
+
+            /// Ask Ray anything. It can use the internet, the time, calculator, device context and session counters.
+            public static var empty: Swift.String {
+                return RGLocalization.shared.string("ray.chat.empty")
+            }
+
+            /// The model returned an empty answer.
+            public static var emptyResponse: Swift.String {
+                return RGLocalization.shared.string("ray.chat.emptyResponse")
+            }
+
+            /// Interrupted
+            public static var interrupted: Swift.String {
+                return RGLocalization.shared.string("ray.chat.interrupted")
+            }
+
+            /// Ray stopped because the same action produced no progress.
+            public static var loopGuard: Swift.String {
+                return RGLocalization.shared.string("ray.chat.loopGuard")
+            }
+
+            /// New dialog
+            public static var newDialog: Swift.String {
+                return RGLocalization.shared.string("ray.chat.newDialog")
+            }
+
+            /// Add an API key in Ray settings.
+            public static var noKey: Swift.String {
+                return RGLocalization.shared.string("ray.chat.noKey")
+            }
+
+            /// Configure a connection in Ray settings first.
+            public static var noProfile: Swift.String {
+                return RGLocalization.shared.string("ray.chat.noProfile")
+            }
+
+            /// Saved
+            public static var persistent: Swift.String {
+                return RGLocalization.shared.string("ray.chat.persistent")
+            }
+
+            /// Message Ray
+            public static var placeholder: Swift.String {
+                return RGLocalization.shared.string("ray.chat.placeholder")
+            }
+
+            /// Check the connection settings and try again.
+            public static var retryHint: Swift.String {
+                return RGLocalization.shared.string("ray.chat.retryHint")
+            }
+
+            /// Send
+            public static var send: Swift.String {
+                return RGLocalization.shared.string("ray.chat.send")
+            }
+
+            /// Dialog {number}
+            public static func sessionTitle(number: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.chat.sessionTitle", [("number", number)])
+            }
+
+            /// Dialogs
+            public static var sessions: Swift.String {
+                return RGLocalization.shared.string("ray.chat.sessions")
+            }
+
+            /// Stop
+            public static var stop: Swift.String {
+                return RGLocalization.shared.string("ray.chat.stop")
+            }
+
+            /// Temporary
+            public static var temporary: Swift.String {
+                return RGLocalization.shared.string("ray.chat.temporary")
+            }
+
+            /// Ray is working…
+            public static var thinking: Swift.String {
+                return RGLocalization.shared.string("ray.chat.thinking")
+            }
+
+            /// Ray
+            public static var title: Swift.String {
+                return RGLocalization.shared.string("ray.chat.title")
+            }
+
+            /// Tool: {name}
+            public static func toolCall(name: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.chat.toolCall", [("name", name)])
+            }
+
+            /// Tool failed: {name}
+            public static func toolFailed(name: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.chat.toolFailed", [("name", name)])
+            }
+
+            /// Result: {name}
+            public static func toolResult(name: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.chat.toolResult", [("name", name)])
+            }
+
+            /// {input} in · {output} out
+            public static func usage(input: Swift.String, output: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.chat.usage", [("input", input), ("output", output)])
+            }
+        }
+
+        public enum Entry {
+            /// Ask Ray
+            public static var ask: Swift.String {
+                return RGLocalization.shared.string("ray.entry.ask")
+            }
+
+            /// Ray is already working on another task
+            public static var busy: Swift.String {
+                return RGLocalization.shared.string("ray.entry.busy")
+            }
+
+            /// Open Ray
+            public static var chatButtonA11y: Swift.String {
+                return RGLocalization.shared.string("ray.entry.chatButtonA11y")
+            }
+
+            /// Open Ray
+            public static var chatListA11y: Swift.String {
+                return RGLocalization.shared.string("ray.entry.chatListA11y")
+            }
+
+            /// Activity details
+            public static var details: Swift.String {
+                return RGLocalization.shared.string("ray.entry.details")
+            }
+
+            /// Continue in Ray
+            public static var expand: Swift.String {
+                return RGLocalization.shared.string("ray.entry.expand")
+            }
+
+            /// Ray conversation
+            public static var long: Swift.String {
+                return RGLocalization.shared.string("ray.entry.long")
+            }
+
+            /// No saved conversations in this context
+            public static var noHistory: Swift.String {
+                return RGLocalization.shared.string("ray.entry.noHistory")
+            }
+
+            /// Private chats without Telegram
+            public static var personal: Swift.String {
+                return RGLocalization.shared.string("ray.entry.personal")
+            }
+
+            /// Cancel
+            public static var pickerCancel: Swift.String {
+                return RGLocalization.shared.string("ray.entry.pickerCancel")
+            }
+
+            /// Done
+            public static var pickerDone: Swift.String {
+                return RGLocalization.shared.string("ray.entry.pickerDone")
+            }
+
+            /// No messages
+            public static var pickerEmpty: Swift.String {
+                return RGLocalization.shared.string("ray.entry.pickerEmpty")
+            }
+
+            /// Could not load messages
+            public static var pickerError: Swift.String {
+                return RGLocalization.shared.string("ray.entry.pickerError")
+            }
+
+            /// Loading…
+            public static var pickerLoading: Swift.String {
+                return RGLocalization.shared.string("ray.entry.pickerLoading")
+            }
+
+            /// Chat messages
+            public static var pickerTitle: Swift.String {
+                return RGLocalization.shared.string("ray.entry.pickerTitle")
+            }
+
+            /// Quick question
+            public static var quick: Swift.String {
+                return RGLocalization.shared.string("ray.entry.quick")
+            }
+
+            /// Return to task
+            public static var resume: Swift.String {
+                return RGLocalization.shared.string("ray.entry.resume")
+            }
+
+            /// Saved conversations
+            public static var saved: Swift.String {
+                return RGLocalization.shared.string("ray.entry.saved")
+            }
+
+            /// Select messages
+            public static var selectMessagesTitle: Swift.String {
+                return RGLocalization.shared.string("ray.entry.selectMessagesTitle")
+            }
+
+            /// Ray button instead of Add Story
+            public static var showInChats: Swift.String {
+                return RGLocalization.shared.string("ray.entry.showInChats")
+            }
+
+            /// How can I help?
+            public static var welcome: Swift.String {
+                return RGLocalization.shared.string("ray.entry.welcome")
+            }
+        }
+
+        public enum Error {
+            /// Request cancelled.
+            public static var cancelled: Swift.String {
+                return RGLocalization.shared.string("ray.error.cancelled")
+            }
+
+            /// The connection is not configured completely.
+            public static var configuration: Swift.String {
+                return RGLocalization.shared.string("ray.error.configuration")
+            }
+
+            /// Request failed.
+            public static var generic: Swift.String {
+                return RGLocalization.shared.string("ray.error.generic")
+            }
+
+            /// The provider returned an unexpected response.
+            public static var invalidResponse: Swift.String {
+                return RGLocalization.shared.string("ray.error.invalidResponse")
+            }
+
+            /// The keychain rejected the key. The key was not saved.
+            public static var keychain: Swift.String {
+                return RGLocalization.shared.string("ray.error.keychain")
+            }
+
+            /// The model is not available at this address.
+            public static var modelUnavailable: Swift.String {
+                return RGLocalization.shared.string("ray.error.modelUnavailable")
+            }
+
+            /// Direct connections are disabled while a proxy that cannot carry them is active.
+            public static var proxy: Swift.String {
+                return RGLocalization.shared.string("ray.error.proxy")
+            }
+
+            /// The provider is rate limiting requests. Try again later.
+            public static var rateLimited: Swift.String {
+                return RGLocalization.shared.string("ray.error.rateLimited")
+            }
+
+            /// Ray storage could not be opened. Nothing was deleted.
+            public static var storage: Swift.String {
+                return RGLocalization.shared.string("ray.error.storage")
+            }
+
+            /// The request timed out.
+            public static var timeout: Swift.String {
+                return RGLocalization.shared.string("ray.error.timeout")
+            }
+
+            /// The request could not be sent. Check the network.
+            public static var transport: Swift.String {
+                return RGLocalization.shared.string("ray.error.transport")
+            }
+
+            /// The API key was rejected.
+            public static var unauthorized: Swift.String {
+                return RGLocalization.shared.string("ray.error.unauthorized")
+            }
+        }
+
+        public enum Media {
+            /// Select 2–4 messages and ask a question. For pasted text, separate your question and each source with a line containing three hyphens (---). Each source uses ...
+            public static var analysisHint: Swift.String {
+                return RGLocalization.shared.string("ray.media.analysisHint")
+            }
+
+            /// Compare sources
+            public static var analyze: Swift.String {
+                return RGLocalization.shared.string("ray.media.analyze")
+            }
+
+            /// Share voice excerpt
+            public static var audio: Swift.String {
+                return RGLocalization.shared.string("ray.media.audio")
+            }
+
+            /// Dictate
+            public static var dictate: Swift.String {
+                return RGLocalization.shared.string("ray.media.dictate")
+            }
+
+            /// Read attachments
+            public static var extract: Swift.String {
+                return RGLocalization.shared.string("ray.media.extract")
+            }
+
+            /// Select up to four messages with PDFs, photos or voice notes. Ray sends only extracted text to the model. To choose PDF pages, try /media pages=1,3 Summarize.
+            public static var extractHint: Swift.String {
+                return RGLocalization.shared.string("ray.media.extractHint")
+            }
+
+            /// Share image with model
+            public static var image: Swift.String {
+                return RGLocalization.shared.string("ray.media.image")
+            }
+
+            /// Insert command
+            public static var insert: Swift.String {
+                return RGLocalization.shared.string("ray.media.insert")
+            }
+
+            /// Voice and analysis
+            public static var menu: Swift.String {
+                return RGLocalization.shared.string("ray.media.menu")
+            }
+
+            /// The selected image or up to 30 seconds of voice will accompany this request. Your provider may charge for processing. To set a start time in seconds, use /au...
+            public static var notice: Swift.String {
+                return RGLocalization.shared.string("ray.media.notice")
+            }
+
+            /// Share with model
+            public static var share: Swift.String {
+                return RGLocalization.shared.string("ray.media.share")
+            }
+
+            /// Read response aloud
+            public static var speak: Swift.String {
+                return RGLocalization.shared.string("ray.media.speak")
+            }
+
+            /// On-device recognition is unavailable. Check permissions, language availability and voice note length (up to 3 minutes).
+            public static var speechError: Swift.String {
+                return RGLocalization.shared.string("ray.media.speechError")
+            }
+
+            /// Stop
+            public static var stop: Swift.String {
+                return RGLocalization.shared.string("ray.media.stop")
+            }
+
+            /// Check access to selected messages, format, model support and file size (up to 8 MB). Select one message to share an image or voice excerpt.
+            public static var unavailable: Swift.String {
+                return RGLocalization.shared.string("ray.media.unavailable")
+            }
+        }
+
+        public enum Memory {
+            /// Profile and model
+            public static var activeProfile: Swift.String {
+                return RGLocalization.shared.string("ray.memory.activeProfile")
+            }
+
+            /// Add a fact
+            public static var add: Swift.String {
+                return RGLocalization.shared.string("ray.memory.add")
+            }
+
+            /// Allow sharing
+            public static var allow: Swift.String {
+                return RGLocalization.shared.string("ray.memory.allow")
+            }
+
+            /// Clear dialog archive
+            public static var archiveClear: Swift.String {
+                return RGLocalization.shared.string("ray.memory.archiveClear")
+            }
+
+            /// Deletes archived copies and the search index of past Ray dialogs for this profile and address. Active dialogs and facts are not changed.
+            public static var archiveClearHint: Swift.String {
+                return RGLocalization.shared.string("ray.memory.archiveClearHint")
+            }
+
+            /// Archive data deleted
+            public static var archiveCleared: Swift.String {
+                return RGLocalization.shared.string("ray.memory.archiveCleared")
+            }
+
+            /// Changes close current memory conversations. Regular chats are unaffected.
+            public static var changeHint: Swift.String {
+                return RGLocalization.shared.string("ray.memory.changeHint")
+            }
+
+            /// Ray · Memory
+            public static var chatTitle: Swift.String {
+                return RGLocalization.shared.string("ray.memory.chatTitle")
+            }
+
+            /// Delete all facts
+            public static var clear: Swift.String {
+                return RGLocalization.shared.string("ray.memory.clear")
+            }
+
+            /// All facts for this profile and address will be deleted and model access revoked. This cannot be undone.
+            public static var clearHint: Swift.String {
+                return RGLocalization.shared.string("ray.memory.clearHint")
+            }
+
+            /// Memory has changed. Check the latest version and try again.
+            public static var conflict: Swift.String {
+                return RGLocalization.shared.string("ray.memory.conflict")
+            }
+
+            /// In a memory conversation, Ray may send up to three relevant facts per question to the model below. Revoking access cannot recall data already sent.
+            public static var consent: Swift.String {
+                return RGLocalization.shared.string("ray.memory.consent")
+            }
+
+            /// Turn off memory
+            public static var disable: Swift.String {
+                return RGLocalization.shared.string("ray.memory.disable")
+            }
+
+            /// This fact already exists.
+            public static var duplicate: Swift.String {
+                return RGLocalization.shared.string("ray.memory.duplicate")
+            }
+
+            /// Edit fact
+            public static var edit: Swift.String {
+                return RGLocalization.shared.string("ray.memory.edit")
+            }
+
+            /// No facts yet
+            public static var empty: Swift.String {
+                return RGLocalization.shared.string("ray.memory.empty")
+            }
+
+            /// Enable storage
+            public static var enable: Swift.String {
+                return RGLocalization.shared.string("ray.memory.enable")
+            }
+
+            /// Fact
+            public static var fact: Swift.String {
+                return RGLocalization.shared.string("ray.memory.fact")
+            }
+
+            /// Up to 500 characters. Never store passwords or access keys.
+            public static var factHint: Swift.String {
+                return RGLocalization.shared.string("ray.memory.factHint")
+            }
+
+            /// Forget fact
+            public static var forget: Swift.String {
+                return RGLocalization.shared.string("ray.memory.forget")
+            }
+
+            /// Personal facts on this device
+            public static var info: Swift.String {
+                return RGLocalization.shared.string("ray.memory.info")
+            }
+
+            /// Only facts you enter here are saved. Turning memory off keeps your records and revokes model access.
+            public static var localInfo: Swift.String {
+                return RGLocalization.shared.string("ray.memory.localInfo")
+            }
+
+            /// Personal facts only. No Telegram access. Messages stay in RAM until the dialog is discarded or the app exits.
+            public static var modeInfo: Swift.String {
+                return RGLocalization.shared.string("ray.memory.modeInfo")
+            }
+
+            /// Choose a model, enable history and allow sharing under Memory.
+            public static var needConsent: Swift.String {
+                return RGLocalization.shared.string("ray.memory.needConsent")
+            }
+
+            /// New chat with memory
+            public static var newDialog: Swift.String {
+                return RGLocalization.shared.string("ray.memory.newDialog")
+            }
+
+            /// No matching facts
+            public static var noMatch: Swift.String {
+                return RGLocalization.shared.string("ray.memory.noMatch")
+            }
+
+            /// Open Memory
+            public static var `open`: Swift.String {
+                return RGLocalization.shared.string("ray.memory.open")
+            }
+
+            /// Turn on memory storage to save facts. Entries stay on this device.
+            public static var rememberDisabled: Swift.String {
+                return RGLocalization.shared.string("ray.memory.rememberDisabled")
+            }
+
+            /// Only the text you confirm is saved. Edit it before saving if needed.
+            public static var rememberHint: Swift.String {
+                return RGLocalization.shared.string("ray.memory.rememberHint")
+            }
+
+            /// Remember fact
+            public static var rememberTitle: Swift.String {
+                return RGLocalization.shared.string("ray.memory.rememberTitle")
+            }
+
+            /// Replace similar fact
+            public static var replace: Swift.String {
+                return RGLocalization.shared.string("ray.memory.replace")
+            }
+
+            /// Revoke access
+            public static var revoke: Swift.String {
+                return RGLocalization.shared.string("ray.memory.revoke")
+            }
+
+            /// Save fact
+            public static var save: Swift.String {
+                return RGLocalization.shared.string("ray.memory.save")
+            }
+
+            /// Fact saved
+            public static var saved: Swift.String {
+                return RGLocalization.shared.string("ray.memory.saved")
+            }
+
+            /// Search facts
+            public static var search: Swift.String {
+                return RGLocalization.shared.string("ray.memory.search")
+            }
+
+            /// Search locally. Clear the query to show all facts.
+            public static var searchHint: Swift.String {
+                return RGLocalization.shared.string("ray.memory.searchHint")
+            }
+
+            /// Facts shared · {count}
+            public static func sent(count: Swift.Int) -> Swift.String {
+                return RGLocalization.shared.format("ray.memory.sent", [("count", Swift.String(count))])
+            }
+
+            /// Sent with the latest question. The model may have used only some of these facts.
+            public static var sentHint: Swift.String {
+                return RGLocalization.shared.string("ray.memory.sentHint")
+            }
+
+            /// Save separately
+            public static var separate: Swift.String {
+                return RGLocalization.shared.string("ray.memory.separate")
+            }
+
+            /// Share relevant facts
+            public static var share: Swift.String {
+                return RGLocalization.shared.string("ray.memory.share")
+            }
+
+            /// Similar saved fact
+            public static var similar: Swift.String {
+                return RGLocalization.shared.string("ray.memory.similar")
+            }
+
+            /// Up to eight tags, 32 characters each.
+            public static var tagHint: Swift.String {
+                return RGLocalization.shared.string("ray.memory.tagHint")
+            }
+
+            /// Tags separated by commas
+            public static var tags: Swift.String {
+                return RGLocalization.shared.string("ray.memory.tags")
+            }
+
+            /// Memory
+            public static var title: Swift.String {
+                return RGLocalization.shared.string("ray.memory.title")
+            }
+
+            /// Memory search is unavailable
+            public static var unavailable: Swift.String {
+                return RGLocalization.shared.string("ray.memory.unavailable")
+            }
+
+            /// Fact sharing could not be confirmed. The provider may have received the request.
+            public static var uncertain: Swift.String {
+                return RGLocalization.shared.string("ray.memory.uncertain")
+            }
+        }
+
+        public enum Panel {
+            /// Ray actions
+            public static var actions: Swift.String {
+                return RGLocalization.shared.string("ray.panel.actions")
+            }
+
+            /// Analyzing
+            public static var activityAnalyzing: Swift.String {
+                return RGLocalization.shared.string("ray.panel.activityAnalyzing")
+            }
+
+            /// Executing action
+            public static var activityExecutingAction: Swift.String {
+                return RGLocalization.shared.string("ray.panel.activityExecutingAction")
+            }
+
+            /// Failed
+            public static var activityFailed: Swift.String {
+                return RGLocalization.shared.string("ray.panel.activityFailed")
+            }
+
+            /// Finished
+            public static var activityFinished: Swift.String {
+                return RGLocalization.shared.string("ray.panel.activityFinished")
+            }
+
+            /// Preparing reply
+            public static var activityPreparingReply: Swift.String {
+                return RGLocalization.shared.string("ray.panel.activityPreparingReply")
+            }
+
+            /// Reading history
+            public static var activityReadingHistory: Swift.String {
+                return RGLocalization.shared.string("ray.panel.activityReadingHistory")
+            }
+
+            /// Searching messages
+            public static var activitySearchingMessages: Swift.String {
+                return RGLocalization.shared.string("ray.panel.activitySearchingMessages")
+            }
+
+            /// Waiting for approval
+            public static var activityWaitingApproval: Swift.String {
+                return RGLocalization.shared.string("ray.panel.activityWaitingApproval")
+            }
+
+            /// Find agreements in this chat over the last week. Who promised what, and by when?
+            public static var agreementsPrompt: Swift.String {
+                return RGLocalization.shared.string("ray.panel.agreementsPrompt")
+            }
+
+            /// Ray dialog, message {message}
+            public static func archiveSource(message: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.panel.archiveSource", [("message", message)])
+            }
+
+            /// From the Ray archive
+            public static var archiveSourceHint: Swift.String {
+                return RGLocalization.shared.string("ray.panel.archiveSourceHint")
+            }
+
+            /// Closing the panel does not cancel the turn
+            public static var backgroundNote: Swift.String {
+                return RGLocalization.shared.string("ray.panel.backgroundNote")
+            }
+
+            /// Close
+            public static var close: Swift.String {
+                return RGLocalization.shared.string("ray.panel.close")
+            }
+
+            /// History compacted: {before} → {after} tokens
+            public static func compacted(before: Swift.String, after: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.panel.compacted", [("before", before), ("after", after)])
+            }
+
+            /// /analyze Compare the selected messages. Where do they agree and where do they differ?
+            public static var comparePrompt: Swift.String {
+                return RGLocalization.shared.string("ray.panel.comparePrompt")
+            }
+
+            /// Allow sharing messages with the model?
+            public static var consentGate: Swift.String {
+                return RGLocalization.shared.string("ray.panel.consentGate")
+            }
+
+            /// Chat: {value}
+            public static func contextChat(value: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.panel.contextChat", [("value", value)])
+            }
+
+            /// Selected messages: {count}
+            public static func contextSelected(count: Swift.Int) -> Swift.String {
+                return RGLocalization.shared.format("ray.panel.contextSelected", [("count", Swift.String(count))])
+            }
+
+            /// Topic: {value}
+            public static func contextTopic(value: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.panel.contextTopic", [("value", value)])
+            }
+
+            /// Answer copied
+            public static var copied: Swift.String {
+                return RGLocalization.shared.string("ray.panel.copied")
+            }
+
+            /// Copy answer
+            public static var copy: Swift.String {
+                return RGLocalization.shared.string("ray.panel.copy")
+            }
+
+            /// Edit question
+            public static var editQuestion: Swift.String {
+                return RGLocalization.shared.string("ray.panel.editQuestion")
+            }
+
+            /// Error
+            public static var errorTitle: Swift.String {
+                return RGLocalization.shared.string("ray.panel.errorTitle")
+            }
+
+            /// /media Summarize the attachments. Highlight tasks and deadlines.
+            public static var extractPrompt: Swift.String {
+                return RGLocalization.shared.string("ray.panel.extractPrompt")
+            }
+
+            /// Session reset due to an access, provider or account change
+            public static var invalidated: Swift.String {
+                return RGLocalization.shared.string("ray.panel.invalidated")
+            }
+
+            /// Jump to latest message
+            public static var latest: Swift.String {
+                return RGLocalization.shared.string("ray.panel.latest")
+            }
+
+            /// Listening…
+            public static var listening: Swift.String {
+                return RGLocalization.shared.string("ray.panel.listening")
+            }
+
+            /// No chat context — built-in tools only
+            public static var noContext: Swift.String {
+                return RGLocalization.shared.string("ray.panel.noContext")
+            }
+
+            /// Reading the current chat is not allowed
+            public static var noteChatNotAllowed: Swift.String {
+                return RGLocalization.shared.string("ray.panel.noteChatNotAllowed")
+            }
+
+            /// This chat is protected — context unavailable
+            public static var noteChatProtected: Swift.String {
+                return RGLocalization.shared.string("ray.panel.noteChatProtected")
+            }
+
+            /// Could not safely open the chat context
+            public static var noteChatUnavailable: Swift.String {
+                return RGLocalization.shared.string("ray.panel.noteChatUnavailable")
+            }
+
+            /// Context transfer to the provider is not allowed
+            public static var noteTransferDisabled: Swift.String {
+                return RGLocalization.shared.string("ray.panel.noteTransferDisabled")
+            }
+
+            /// Who might need a reply?
+            public static var pending: Swift.String {
+                return RGLocalization.shared.string("ray.panel.pending")
+            }
+
+            /// Find personal messages I may not have answered yet. Show the questions and links.
+            public static var pendingPrompt: Swift.String {
+                return RGLocalization.shared.string("ray.panel.pendingPrompt")
+            }
+
+            /// Ask Ray…
+            public static var placeholder: Swift.String {
+                return RGLocalization.shared.string("ray.panel.placeholder")
+            }
+
+            /// Source {number}
+            public static func reference(number: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.panel.reference", [("number", number)])
+            }
+
+            /// Draft a short reply based on this conversation. Show me the draft.
+            public static var replyPrompt: Swift.String {
+                return RGLocalization.shared.string("ray.panel.replyPrompt")
+            }
+
+            /// What should I do with these messages?
+            public static var selection: Swift.String {
+                return RGLocalization.shared.string("ray.panel.selection")
+            }
+
+            /// Summarize the selected messages. What matters and what do I need to do?
+            public static var selectionPrompt: Swift.String {
+                return RGLocalization.shared.string("ray.panel.selectionPrompt")
+            }
+
+            /// Send
+            public static var send: Swift.String {
+                return RGLocalization.shared.string("ray.panel.send")
+            }
+
+            /// Chat {peer}, message {message}
+            public static func sourceChatFormat(peer: Swift.String, message: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.panel.sourceChatFormat", [("peer", peer), ("message", message)])
+            }
+
+            /// Chat {peer}, topic {thread}, message {message}
+            public static func sourceChatTopicFormat(peer: Swift.String, thread: Swift.String, message: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.panel.sourceChatTopicFormat", [("peer", peer), ("thread", thread), ("message", message)])
+            }
+
+            /// Sources
+            public static var sourcesTitle: Swift.String {
+                return RGLocalization.shared.string("ray.panel.sourcesTitle")
+            }
+
+            /// Stopped
+            public static var statusStopped: Swift.String {
+                return RGLocalization.shared.string("ray.panel.statusStopped")
+            }
+
+            /// Waiting for approval
+            public static var statusWaitingApproval: Swift.String {
+                return RGLocalization.shared.string("ray.panel.statusWaitingApproval")
+            }
+
+            /// Stop
+            public static var stop: Swift.String {
+                return RGLocalization.shared.string("ray.panel.stop")
+            }
+
+            /// Summarize this conversation. Highlight decisions, deadlines and open questions.
+            public static var summaryPrompt: Swift.String {
+                return RGLocalization.shared.string("ray.panel.summaryPrompt")
+            }
+
+            /// What mattered today?
+            public static var today: Swift.String {
+                return RGLocalization.shared.string("ray.panel.today")
+            }
+
+            /// What mattered in my chats today? List decisions and tasks with links to the messages.
+            public static var todayPrompt: Swift.String {
+                return RGLocalization.shared.string("ray.panel.todayPrompt")
+            }
+
+            /// Summarize unread messages
+            public static var unread: Swift.String {
+                return RGLocalization.shared.string("ray.panel.unread")
+            }
+
+            /// Summarize my unread messages. Highlight questions for me, deadlines and urgent tasks. Include links.
+            public static var unreadPrompt: Swift.String {
+                return RGLocalization.shared.string("ray.panel.unreadPrompt")
+            }
+
+            /// {input} in · {output} out
+            public static func usage(input: Swift.String, output: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.panel.usage", [("input", input), ("output", output)])
+            }
+        }
+
+        public enum People {
+            /// Save selected promise
+            public static var add: Swift.String {
+                return RGLocalization.shared.string("ray.people.add")
+            }
+
+            /// Aliases, separated by commas
+            public static var aliases: Swift.String {
+                return RGLocalization.shared.string("ray.people.aliases")
+            }
+
+            /// Choose who to open in Ray. No message will be sent.
+            public static var choose: Swift.String {
+                return RGLocalization.shared.string("ray.people.choose")
+            }
+
+            /// My correction
+            public static var correction: Swift.String {
+                return RGLocalization.shared.string("ray.people.correction")
+            }
+
+            /// Delete promise
+            public static var delete: Swift.String {
+                return RGLocalization.shared.string("ray.people.delete")
+            }
+
+            /// Delete observation
+            public static var deleteNote: Swift.String {
+                return RGLocalization.shared.string("ray.people.deleteNote")
+            }
+
+            /// Stop collecting
+            public static var disable: Swift.String {
+                return RGLocalization.shared.string("ray.people.disable")
+            }
+
+            /// Mark as fulfilled
+            public static var done: Swift.String {
+                return RGLocalization.shared.string("ray.people.done")
+            }
+
+            /// Due date (YYYY-MM-DD), optional
+            public static var due: Swift.String {
+                return RGLocalization.shared.string("ray.people.due")
+            }
+
+            /// No promises with an accessible source.
+            public static var empty: Swift.String {
+                return RGLocalization.shared.string("ray.people.empty")
+            }
+
+            /// Start collecting
+            public static var enable: Swift.String {
+                return RGLocalization.shared.string("ray.people.enable")
+            }
+
+            /// Check access to this private chat, history storage, the original message and the date format.
+            public static var error: Swift.String {
+                return RGLocalization.shared.string("ray.people.error")
+            }
+
+            /// Find a person
+            public static var find: Swift.String {
+                return RGLocalization.shared.string("ray.people.find")
+            }
+
+            /// Select one original message in a private chat to save a promise. This card stays on this device for this account.
+            public static var hint: Swift.String {
+                return RGLocalization.shared.string("ray.people.hint")
+            }
+
+            /// Model inference
+            public static var inference: Swift.String {
+                return RGLocalization.shared.string("ray.people.inference")
+            }
+
+            /// My promises
+            public static var mine: Swift.String {
+                return RGLocalization.shared.string("ray.people.mine")
+            }
+
+            /// No matches in the chats checked. Try a name or ID.
+            public static var noMatches: Swift.String {
+                return RGLocalization.shared.string("ray.people.noMatches")
+            }
+
+            /// Observations
+            public static var notes: Swift.String {
+                return RGLocalization.shared.string("ray.people.notes")
+            }
+
+            /// When enabled, opening this card saves the text of one selected incoming message up to 1,024 characters. Only newer messages are saved, up to 20 entries. Turn...
+            public static var notesHint: Swift.String {
+                return RGLocalization.shared.string("ray.people.notesHint")
+            }
+
+            /// Their promises
+            public static var other: Swift.String {
+                return RGLocalization.shared.string("ray.people.other")
+            }
+
+            /// Delete card and promises
+            public static var remove: Swift.String {
+                return RGLocalization.shared.string("ray.people.remove")
+            }
+
+            /// Reopen
+            public static var reopen: Swift.String {
+                return RGLocalization.shared.string("ray.people.reopen")
+            }
+
+            /// Save
+            public static var save: Swift.String {
+                return RGLocalization.shared.string("ray.people.save")
+            }
+
+            /// Enter a name, alias, @username or ID. Ray checks up to 500 accessible chats.
+            public static var searchHint: Swift.String {
+                return RGLocalization.shared.string("ray.people.searchHint")
+            }
+
+            /// Open original message
+            public static var source: Swift.String {
+                return RGLocalization.shared.string("ray.people.source")
+            }
+
+            /// Their words
+            public static var statement: Swift.String {
+                return RGLocalization.shared.string("ray.people.statement")
+            }
+
+            /// Aliases and promises
+            public static var title: Swift.String {
+                return RGLocalization.shared.string("ray.people.title")
+            }
+        }
+
+        public enum Pulse {
+            /// Edit task
+            public static var edit: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.edit")
+            }
+
+            /// No available text for analysis.
+            public static var empty: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.empty")
+            }
+
+            /// Check the schedule, history, storage, chat access and provider permissions. Reopen Pulse to refresh.
+            public static var error: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.error")
+            }
+
+            /// Review this chat
+            public static var goal: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.goal")
+            }
+
+            /// Analysis runs while RayGram is open and unlocked. Open Pulse to see results. For a specific chat, expand Quick Ray there.
+            public static var info: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.info")
+            }
+
+            /// Phrase to match
+            public static var keyword: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.keyword")
+            }
+
+            /// Saved locally. Quiet hours: 22:00–08:00. iOS may show a private reminder if notifications are allowed.
+            public static var local: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.local")
+            }
+
+            /// Run history
+            public static var log: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.log")
+            }
+
+            /// Briefly explain the update matching this phrase
+            public static var match: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.match")
+            }
+
+            /// Watch for a phrase in this chat
+            public static var monitor: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.monitor")
+            }
+
+            /// 22:00–08:00 quiet hours. Catch up within 90 min. Up to 2 analyses per task daily, 8 per model profile in 24 h. Excerpts go to the provider. Results are saved...
+            public static var notice: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.notice")
+            }
+
+            /// Open RayGram to check your reminder.
+            public static var notification: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.notification")
+            }
+
+            /// Ray · Open Pulse to see a new result.
+            public static var ready: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.ready")
+            }
+
+            /// Local reminder
+            public static var reminder: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.reminder")
+            }
+
+            /// Delete task and history
+            public static var remove: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.remove")
+            }
+
+            /// Review task
+            public static var review: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.review")
+            }
+
+            /// Confirm schedule
+            public static var save: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.save")
+            }
+
+            /// Daily: 09:00 · Once in minutes: 30 · Every 60 minutes: +60
+            public static var schedule: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.schedule")
+            }
+
+            /// Running|Completed|Missed|Quiet hours|Limit reached|Interrupted|Failed
+            public static var states: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.states")
+            }
+
+            /// Scheduled → checked · skipped
+            public static var times: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.times")
+            }
+
+            /// Pulse
+            public static var title: Swift.String {
+                return RGLocalization.shared.string("ray.pulse.title")
+            }
+        }
+
+        public enum Settings {
+            /// Active profile
+            public static var active: Swift.String {
+                return RGLocalization.shared.string("ray.settings.active")
+            }
+
+            /// Add connection
+            public static var addProfile: Swift.String {
+                return RGLocalization.shared.string("ray.settings.addProfile")
+            }
+
+            /// API key
+            public static var apiKey: Swift.String {
+                return RGLocalization.shared.string("ray.settings.apiKey")
+            }
+
+            /// The key is stored in Keychain for this account, profile and API address.
+            public static var apiKeyInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.apiKeyInfo")
+            }
+
+            /// No key stored
+            public static var apiKeyMissing: Swift.String {
+                return RGLocalization.shared.string("ray.settings.apiKeyMissing")
+            }
+
+            /// Key stored: {masked}
+            public static func apiKeyStored(masked: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.settings.apiKeyStored", [("masked", masked)])
+            }
+
+            /// API address
+            public static var baseUrl: Swift.String {
+                return RGLocalization.shared.string("ray.settings.baseUrl")
+            }
+
+            /// Enter the Base URL including its prefix, for example https://host.example/v1. Changing the address requires entering the key again.
+            public static var baseUrlInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.baseUrlInfo")
+            }
+
+            /// Check connection
+            public static var check: Swift.String {
+                return RGLocalization.shared.string("ray.settings.check")
+            }
+
+            /// Check failed: {error}
+            public static func checkFailed(error: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.settings.checkFailed", [("error", error)])
+            }
+
+            /// This sends a short request without history or tools. Your provider may charge for tokens.
+            public static var checkInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.checkInfo")
+            }
+
+            /// Reply: {reply}
+            public static func checkReply(reply: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.settings.checkReply", [("reply", reply)])
+            }
+
+            /// Checking…
+            public static var checkRunning: Swift.String {
+                return RGLocalization.shared.string("ray.settings.checkRunning")
+            }
+
+            /// Connected in {latency} ms. Model: {model}
+            public static func checkSuccess(latency: Swift.String, model: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.settings.checkSuccess", [("latency", latency), ("model", model)])
+            }
+
+            /// Connections
+            public static var connections: Swift.String {
+                return RGLocalization.shared.string("ray.settings.connections")
+            }
+
+            /// Default
+            public static var defaultValue: Swift.String {
+                return RGLocalization.shared.string("ray.settings.defaultValue")
+            }
+
+            /// The profile “{name}” and its API key will be removed from this device.
+            public static func deleteNotice(name: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.settings.deleteNotice", [("name", name)])
+            }
+
+            /// Delete connection
+            public static var deleteProfile: Swift.String {
+                return RGLocalization.shared.string("ray.settings.deleteProfile")
+            }
+
+            /// Enable Ray
+            public static var enabled: Swift.String {
+                return RGLocalization.shared.string("ray.settings.enabled")
+            }
+
+            /// Pull down on a chat title to open Quick Ray. Swipe up on the input to close it.
+            public static var enabledInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.enabledInfo")
+            }
+
+            /// Enter an ID or choose from the list
+            public static var enterModel: Swift.String {
+                return RGLocalization.shared.string("ray.settings.enterModel")
+            }
+
+            /// Enter the API address
+            public static var enterUrl: Swift.String {
+                return RGLocalization.shared.string("ray.settings.enterUrl")
+            }
+
+            /// Check the Base URL: HTTPS root with a host, without credentials.
+            public static var invalidUrl: Swift.String {
+                return RGLocalization.shared.string("ray.settings.invalidUrl")
+            }
+
+            /// Check the value you entered
+            public static var invalidValue: Swift.String {
+                return RGLocalization.shared.string("ray.settings.invalidValue")
+            }
+
+            /// Model parameters
+            public static var limits: Swift.String {
+                return RGLocalization.shared.string("ray.settings.limits")
+            }
+
+            /// Loading…
+            public static var loading: Swift.String {
+                return RGLocalization.shared.string("ray.settings.loading")
+            }
+
+            /// Steps per reply
+            public static var maxIterations: Swift.String {
+                return RGLocalization.shared.string("ray.settings.maxIterations")
+            }
+
+            /// Enter 1 to 100 steps. Each step may require a model request.
+            public static var maxIterationsInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.maxIterationsInfo")
+            }
+
+            /// Response tokens
+            public static var maxTokens: Swift.String {
+                return RGLocalization.shared.string("ray.settings.maxTokens")
+            }
+
+            /// Enter a positive whole number or leave blank for the provider default.
+            public static var maxTokensInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.maxTokensInfo")
+            }
+
+            /// Model, responses and chat access
+            public static var menuInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.menuInfo")
+            }
+
+            /// Model
+            public static var model: Swift.String {
+                return RGLocalization.shared.string("ray.settings.model")
+            }
+
+            /// Enter the exact model ID, including any required provider prefix.
+            public static var modelInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.modelInfo")
+            }
+
+            /// Load models
+            public static var models: Swift.String {
+                return RGLocalization.shared.string("ray.settings.models")
+            }
+
+            /// Models: {count}
+            public static func modelsCount(count: Swift.Int) -> Swift.String {
+                return RGLocalization.shared.format("ray.settings.modelsCount", [("count", Swift.String(count))])
+            }
+
+            /// The provider returned no models. Type the id manually.
+            public static var modelsEmpty: Swift.String {
+                return RGLocalization.shared.string("ray.settings.modelsEmpty")
+            }
+
+            /// The model list is unavailable: {error}
+            public static func modelsFailed(error: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.settings.modelsFailed", [("error", error)])
+            }
+
+            /// Loading models…
+            public static var modelsLoading: Swift.String {
+                return RGLocalization.shared.string("ray.settings.modelsLoading")
+            }
+
+            /// Open Ray
+            public static var openChat: Swift.String {
+                return RGLocalization.shared.string("ray.settings.openChat")
+            }
+
+            /// Connection
+            public static var profile: Swift.String {
+                return RGLocalization.shared.string("ray.settings.profile")
+            }
+
+            /// API address, key and model
+            public static var profileInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.profileInfo")
+            }
+
+            /// Name
+            public static var profileName: Swift.String {
+                return RGLocalization.shared.string("ray.settings.profileName")
+            }
+
+            /// Shown in the connection list
+            public static var profileNameInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.profileNameInfo")
+            }
+
+            /// Model list: {path}
+            public static func resolvedModelsPath(path: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.settings.resolvedModelsPath", [("path", path)])
+            }
+
+            /// Requests go to: {path}
+            public static func resolvedPath(path: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.settings.resolvedPath", [("path", path)])
+            }
+
+            /// Responses
+            public static var responses: Swift.String {
+                return RGLocalization.shared.string("ray.settings.responses")
+            }
+
+            /// Instructions, tools and limits
+            public static var responsesInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.responsesInfo")
+            }
+
+            /// Keep history
+            public static var retention: Swift.String {
+                return RGLocalization.shared.string("ray.settings.retention")
+            }
+
+            /// When off, Ray conversations disappear when the app restarts.
+            public static var retentionInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.retentionInfo")
+            }
+
+            /// Try again
+            public static var retry: Swift.String {
+                return RGLocalization.shared.string("ray.settings.retry")
+            }
+
+            /// Stream responses
+            public static var streaming: Swift.String {
+                return RGLocalization.shared.string("ray.settings.streaming")
+            }
+
+            /// Show the answer as it arrives
+            public static var streamingInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.streamingInfo")
+            }
+
+            /// System instruction
+            public static var systemPrompt: Swift.String {
+                return RGLocalization.shared.string("ray.settings.systemPrompt")
+            }
+
+            /// Describe how Ray should respond. Clear the field to restore the original instructions.
+            public static var systemPromptInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.systemPromptInfo")
+            }
+
+            /// Temperature
+            public static var temperature: Swift.String {
+                return RGLocalization.shared.string("ray.settings.temperature")
+            }
+
+            /// Enter a number or leave blank for the provider default.
+            public static var temperatureInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.temperatureInfo")
+            }
+
+            /// Auto
+            public static var toolsAuto: Swift.String {
+                return RGLocalization.shared.string("ray.settings.toolsAuto")
+            }
+
+            /// Text only
+            public static var toolsDisabled: Swift.String {
+                return RGLocalization.shared.string("ray.settings.toolsDisabled")
+            }
+
+            /// Always
+            public static var toolsEnabled: Swift.String {
+                return RGLocalization.shared.string("ray.settings.toolsEnabled")
+            }
+
+            /// Choose Text only if your model does not support tools.
+            public static var toolsInfo: Swift.String {
+                return RGLocalization.shared.string("ray.settings.toolsInfo")
+            }
+
+            /// Tools
+            public static var toolsMode: Swift.String {
+                return RGLocalization.shared.string("ray.settings.toolsMode")
+            }
+        }
+
+        public enum Skills {
+            /// New version
+            public static var after: Swift.String {
+                return RGLocalization.shared.string("ray.skills.after")
+            }
+
+            /// Find agreements
+            public static var agreements: Swift.String {
+                return RGLocalization.shared.string("ray.skills.agreements")
+            }
+
+            /// Insert into message
+            public static var apply: Swift.String {
+                return RGLocalization.shared.string("ray.skills.apply")
+            }
+
+            /// Previous version
+            public static var before: Swift.String {
+                return RGLocalization.shared.string("ray.skills.before")
+            }
+
+            /// Choose what Ray can read
+            public static var choose: Swift.String {
+                return RGLocalization.shared.string("ray.skills.choose")
+            }
+
+            /// The catalog changed. Reopen Skills and try again.
+            public static var conflict: Swift.String {
+                return RGLocalization.shared.string("ray.skills.conflict")
+            }
+
+            /// Create a skill
+            public static var create: Swift.String {
+                return RGLocalization.shared.string("ray.skills.create")
+            }
+
+            /// Disable
+            public static var disable: Swift.String {
+                return RGLocalization.shared.string("ray.skills.disable")
+            }
+
+            /// Off
+            public static var disabled: Swift.String {
+                return RGLocalization.shared.string("ray.skills.disabled")
+            }
+
+            /// Edit skill
+            public static var edit: Swift.String {
+                return RGLocalization.shared.string("ray.skills.edit")
+            }
+
+            /// Enable
+            public static var enable: Swift.String {
+                return RGLocalization.shared.string("ray.skills.enable")
+            }
+
+            /// Example: Start with questions for me, then list decisions and deadlines.
+            public static var example: Swift.String {
+                return RGLocalization.shared.string("ray.skills.example")
+            }
+
+            /// Telegram folder (optional)
+            public static var folder: Swift.String {
+                return RGLocalization.shared.string("ray.skills.folder")
+            }
+
+            /// Choose a skill to review its instructions. Run it by name or add details after a colon.
+            public static var info: Swift.String {
+                return RGLocalization.shared.string("ray.skills.info")
+            }
+
+            /// What should Ray do?
+            public static var instructions: Swift.String {
+                return RGLocalization.shared.string("ray.skills.instructions")
+            }
+
+            /// Use a unique name of up to 48 letters, digits, spaces, hyphens or underscores. Instructions can contain up to 800 characters. Leave out links, keys and code.
+            public static var invalid: Swift.String {
+                return RGLocalization.shared.string("ray.skills.invalid")
+            }
+
+            /// Name, e.g. Morning brief
+            public static var name: Swift.String {
+                return RGLocalization.shared.string("ray.skills.name")
+            }
+
+            /// Skill names go to the current provider in regular saved chats. Instructions are sent when you use a skill. No messages will be sent to Telegram.
+            public static var notice: Swift.String {
+                return RGLocalization.shared.string("ray.skills.notice")
+            }
+
+            /// Possible replies due
+            public static var pending: Swift.String {
+                return RGLocalization.shared.string("ray.skills.pending")
+            }
+
+            /// Activity by date
+            public static var period: Swift.String {
+                return RGLocalization.shared.string("ray.skills.period")
+            }
+
+            /// Lock version
+            public static var pin: Swift.String {
+                return RGLocalization.shared.string("ray.skills.pin")
+            }
+
+            /// Delete skill
+            public static var remove: Swift.String {
+                return RGLocalization.shared.string("ray.skills.remove")
+            }
+
+            /// Prepare a reply
+            public static var reply: Swift.String {
+                return RGLocalization.shared.string("ray.skills.reply")
+            }
+
+            /// Review skill
+            public static var review: Swift.String {
+                return RGLocalization.shared.string("ray.skills.review")
+            }
+
+            /// Read tools
+            public static var rights: Swift.String {
+                return RGLocalization.shared.string("ray.skills.rights")
+            }
+
+            /// Restore previous version
+            public static var rollback: Swift.String {
+                return RGLocalization.shared.string("ray.skills.rollback")
+            }
+
+            /// Skill updated
+            public static var saved: Swift.String {
+                return RGLocalization.shared.string("ray.skills.saved")
+            }
+
+            /// Save this workflow as a skill
+            public static var suggest: Swift.String {
+                return RGLocalization.shared.string("ray.skills.suggest")
+            }
+
+            /// Conversation summary
+            public static var summary: Swift.String {
+                return RGLocalization.shared.string("ray.skills.summary")
+            }
+
+            /// Text only
+            public static var text: Swift.String {
+                return RGLocalization.shared.string("ray.skills.text")
+            }
+
+            /// Skills
+            public static var title: Swift.String {
+                return RGLocalization.shared.string("ray.skills.title")
+            }
+
+            /// Open the full Ray chat. Check that the skill is enabled, the correct chat is open, and Ray has access to history, Telegram data sharing, storage and the requ...
+            public static var unavailable: Swift.String {
+                return RGLocalization.shared.string("ray.skills.unavailable")
+            }
+
+            /// Unlock version
+            public static var unpin: Swift.String {
+                return RGLocalization.shared.string("ray.skills.unpin")
+            }
+
+            /// Unread messages
+            public static var unread: Swift.String {
+                return RGLocalization.shared.string("ray.skills.unread")
+            }
+        }
+
+        public enum Tool {
+            /// Denied
+            public static var denied: Swift.String {
+                return RGLocalization.shared.string("ray.tool.denied")
+            }
+
+            /// Error
+            public static var error: Swift.String {
+                return RGLocalization.shared.string("ray.tool.error")
+            }
+
+            /// Interrupted
+            public static var interrupted: Swift.String {
+                return RGLocalization.shared.string("ray.tool.interrupted")
+            }
+
+            /// Done
+            public static var ok: Swift.String {
+                return RGLocalization.shared.string("ray.tool.ok")
+            }
+
+            /// Running…
+            public static var started: Swift.String {
+                return RGLocalization.shared.string("ray.tool.started")
+            }
+
+            /// Timed out
+            public static var timeout: Swift.String {
+                return RGLocalization.shared.string("ray.tool.timeout")
+            }
+
+            /// Unavailable
+            public static var unavailable: Swift.String {
+                return RGLocalization.shared.string("ray.tool.unavailable")
+            }
+
+            /// Outcome unknown — check the chat manually
+            public static var unknown: Swift.String {
+                return RGLocalization.shared.string("ray.tool.unknown")
+            }
+        }
+
+        public enum Web {
+            /// Internet search
+            public static var allow: Swift.String {
+                return RGLocalization.shared.string("ray.web.allow")
+            }
+
+            /// Allow web_search and web_extract. Queries and page addresses are sent to external search providers.
+            public static var allowInfo: Swift.String {
+                return RGLocalization.shared.string("ray.web.allowInfo")
+            }
+
+            /// Search provider
+            public static var backend: Swift.String {
+                return RGLocalization.shared.string("ray.web.backend")
+            }
+
+            /// Automatic
+            public static var backendAuto: Swift.String {
+                return RGLocalization.shared.string("ray.web.backendAuto")
+            }
+
+            /// Brave Search
+            public static var backendBrave: Swift.String {
+                return RGLocalization.shared.string("ray.web.backendBrave")
+            }
+
+            /// DuckDuckGo
+            public static var backendDDG: Swift.String {
+                return RGLocalization.shared.string("ray.web.backendDDG")
+            }
+
+            /// Exa
+            public static var backendExa: Swift.String {
+                return RGLocalization.shared.string("ray.web.backendExa")
+            }
+
+            /// Parallel
+            public static var backendParallel: Swift.String {
+                return RGLocalization.shared.string("ray.web.backendParallel")
+            }
+
+            /// SearXNG
+            public static var backendSearxng: Swift.String {
+                return RGLocalization.shared.string("ray.web.backendSearxng")
+            }
+
+            /// Tavily
+            public static var backendTavily: Swift.String {
+                return RGLocalization.shared.string("ray.web.backendTavily")
+            }
+
+            /// Blocked sites
+            public static var blocklist: Swift.String {
+                return RGLocalization.shared.string("ray.web.blocklist")
+            }
+
+            /// Comma-separated domains that web_extract must never open.
+            public static var blocklistInfo: Swift.String {
+                return RGLocalization.shared.string("ray.web.blocklistInfo")
+            }
+
+            /// None
+            public static var blocklistNone: Swift.String {
+                return RGLocalization.shared.string("ray.web.blocklistNone")
+            }
+
+            /// Brave API key
+            public static var braveKey: Swift.String {
+                return RGLocalization.shared.string("ray.web.braveKey")
+            }
+
+            /// Ray can search the internet and read public pages. Requests go to the selected search provider and your proxy settings are respected.
+            public static var info: Swift.String {
+                return RGLocalization.shared.string("ray.web.info")
+            }
+
+            /// Stored in Keychain for this account. Leave empty to use keyless providers.
+            public static var keyInfo: Swift.String {
+                return RGLocalization.shared.string("ray.web.keyInfo")
+            }
+
+            /// Not set
+            public static var keyMissing: Swift.String {
+                return RGLocalization.shared.string("ray.web.keyMissing")
+            }
+
+            /// Saved: {masked}
+            public static func keyStored(masked: Swift.String) -> Swift.String {
+                return RGLocalization.shared.format("ray.web.keyStored", [("masked", masked)])
+            }
+
+            /// SearXNG URL
+            public static var searxng: Swift.String {
+                return RGLocalization.shared.string("ray.web.searxng")
+            }
+
+            /// Address of your SearXNG instance with JSON search enabled.
+            public static var searxngInfo: Swift.String {
+                return RGLocalization.shared.string("ray.web.searxngInfo")
+            }
+
+            /// Not set
+            public static var searxngNone: Swift.String {
+                return RGLocalization.shared.string("ray.web.searxngNone")
+            }
+
+            /// Tavily API key
+            public static var tavilyKey: Swift.String {
+                return RGLocalization.shared.string("ray.web.tavilyKey")
+            }
+
+            /// Web search
+            public static var title: Swift.String {
+                return RGLocalization.shared.string("ray.web.title")
             }
         }
     }

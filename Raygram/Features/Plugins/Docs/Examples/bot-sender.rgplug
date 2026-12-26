@@ -1,0 +1,102 @@
+# @language python
+# @permissions network, messages, ui, menus, secrets
+from raygram import BasePlugin, rg, fetch, Header, Text
+import json
+
+__id__ = "org.example.botmessage"
+__name__ = "Message as bot"
+__version__ = "1.1"
+__description__ = "Example plugin built from generic primitives: a native form, Keychain secrets and fetch. Sends via Telegram Bot API; the app has no bot-specific code."
+
+
+class BotMessage(BasePlugin):
+    def on_plugin_load(self):
+        rg.menu.add({
+            "id": "bot-message",
+            "location": "chatActionMenu",
+            "position": "top",
+            "text": "Message as bot",
+            "icon": "paperplane",
+        }, self.open_from_menu)
+
+    async def open_from_menu(self, context):
+        return await self.compose(context if isinstance(context, dict) else {})
+
+    async def open_from_settings(self, view):
+        return await self.compose({})
+
+    def create_settings(self):
+        return [
+            Header("Message as a bot"),
+            Text("Open the message form", on_click=self.open_from_settings),
+            Text("The token is stored in this plugin's Keychain secret."),
+        ]
+
+    async def compose(self, context):
+        recipient = ""
+        peer_id = context.get("peerId", "")
+        if peer_id:
+            try:
+                peer = await rg.telegram.getPeer(peer_id)
+                if peer and peer.username:
+                    recipient = "@" + str(peer.username)
+            except Exception:
+                recipient = ""
+        saved = rg.secrets.get("bot_token", "") or ""
+        data = await rg.ui.presentForm({
+            "title": "Message as a bot",
+            "message": "The token is saved to this plugin's Keychain secret when you press Continue.",
+            "confirmText": "Send",
+            "fields": [
+                {"key": "token", "type": "secure", "label": "Bot token from @BotFather", "defaultValue": saved, "required": True, "maxLength": 160},
+                {"key": "chat", "type": "text", "label": "Recipient", "placeholder": "@username or numeric chat ID", "defaultValue": recipient, "required": True, "maxLength": 64},
+                {"key": "message", "type": "multiline", "label": "Message", "placeholder": "Write a message…", "required": True, "maxLength": 4096},
+            ],
+        })
+        if data is None:
+            return None
+        token = str(data["token"]).strip()
+        chat = str(data["chat"]).strip()
+        text = str(data["message"])
+        if not self._valid_token(token) or not self._valid_chat(chat) or not text.strip():
+            await rg.ui.alert({"title": "Message as bot", "message": "Check the token, recipient and message."})
+            return None
+        if not rg.secrets.set("bot_token", token):
+            await rg.ui.alert({"title": "Message as bot", "message": "Could not store the token in Keychain."})
+            return None
+        body = {"text": text, "link_preview_options": {"is_disabled": True}}
+        if chat.startswith("@") or chat.startswith("-"):
+            body["chat_id"] = chat
+        else:
+            body["chat_id"] = int(chat)
+        try:
+            response = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
+                "method": "POST",
+                "headers": {"Content-Type": "application/json"},
+                "body": json.dumps(body),
+            })
+            raw = await response.text()
+            result = json.loads(raw) if raw else {}
+            if not response.ok or not result.get("ok"):
+                await rg.ui.alert({"title": "Message as bot", "message": "Check the token and recipient. Telegram rejected the request."})
+                return None
+            message_id = result.get("result", {}).get("message_id")
+            await rg.ui.bulletin("Sent from the bot.")
+            return {"messageId": message_id}
+        except Exception:
+            await rg.ui.alert({"title": "Message as bot", "message": "Could not reach Telegram Bot API. Check connection, proxy, VPN and DNS."})
+            return None
+
+    def _valid_token(self, value):
+        if not value or value.count(":") != 1:
+            return False
+        left, right = value.split(":", 1)
+        return left.isdigit() and len(right) >= 20 and all(c.isalnum() or c in "_-" for c in right)
+
+    def _valid_chat(self, value):
+        if not value:
+            return False
+        if value.startswith("@"):
+            return 5 <= len(value) <= 33 and all(c.isalnum() or c == "_" for c in value[1:])
+        digits = value[1:] if value.startswith("-") else value
+        return bool(digits) and digits.isdigit()

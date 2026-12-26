@@ -97,7 +97,7 @@ extension ProfileSnapshot {
             isFake: peer.isFake,
             isScam: peer.isScam,
             emojiStatusFileId: emojiStatusFileId,
-            isPremium: peer.isPremium,
+            isPremium: RGLocalPremiumSettings.isPremiumForProfile(peer, accountPeerId: context.account.peerId),
             isPremiumEnabled: !premiumConfiguration.isPremiumDisabled,
             // Saved Messages' rule; My Profile shows the account's marks as today's (PeerInfoHeaderNode.swift:713).
             isOwnPeer: peer.id == context.account.peerId && !isMyProfile,

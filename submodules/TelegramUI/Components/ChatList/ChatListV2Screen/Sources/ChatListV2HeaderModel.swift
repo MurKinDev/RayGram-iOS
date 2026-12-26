@@ -152,8 +152,14 @@ final class ChatListV2HeaderModel {
             }
         }
 
-        let storyPostingAvailable = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: PreferencesKeys.appConfiguration))
-        |> map { view -> Bool in
+        let storyPostingAvailable = combineLatest(
+            context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: PreferencesKeys.appConfiguration)),
+            rgChatListHideStories()
+        )
+        |> map { view, hidden -> Bool in
+            if hidden {
+                return false
+            }
             let appConfiguration: AppConfiguration = view?.get(AppConfiguration.self) ?? AppConfiguration.defaultValue
             switch StoriesConfiguration.with(appConfiguration: appConfiguration).posting {
             case .enabled, .premium:

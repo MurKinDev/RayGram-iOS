@@ -1,5 +1,7 @@
 import Foundation
 import UIKit
+import UniformTypeIdentifiers
+import UserNotifications
 import AccountContext
 import Display
 import Postbox
@@ -20,17 +22,29 @@ final class RGPluginsHost: RGPluginRuntimeHost {
 
     private let context: AccountContext
     private let pluginName: String
+    private let fileStore: RGPluginFileStore
     private let currentChat: () -> ChatController?
     private let isCurrentAccount: () -> Bool
     private let reloadSettings: (() -> Void)?
     private let transport = RGPluginHTTPTransportImpl()
+    private var activeForm: RGPluginFormPresenter?
+    private var activePicker: RGPluginDocumentPicker?
+    private var activePeerPicker: PeerSelectionController?
+    private let cachedLanguageCode: String
 
-    init(context: AccountContext, pluginName: String, currentChat: @escaping () -> ChatController?, isCurrentAccount: @escaping () -> Bool, reloadSettings: (() -> Void)? = nil) {
+    init(context: AccountContext, pluginID: String, paths: RGPluginPaths, pluginName: String, currentChat: @escaping () -> ChatController?, isCurrentAccount: @escaping () -> Bool, reloadSettings: (() -> Void)? = nil) {
         self.context = context
         self.pluginName = Self.displayLabel(pluginName, limit: 80, fallback: "Unnamed plugin")
+        self.fileStore = RGPluginFileStore(paths: paths, pluginId: pluginID)
         self.currentChat = currentChat
         self.isCurrentAccount = isCurrentAccount
         self.reloadSettings = reloadSettings
+        let language = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
+        self.cachedLanguageCode = language.isEmpty ? "en" : language
+    }
+
+    func languageCode() -> String {
+        return self.cachedLanguageCode
     }
 
     func invoke(_ operation: String, arguments: [RGJSONValue], isActive: @escaping () -> Bool, completion: @escaping (Result<RGJSONValue, Error>) -> Void) {
@@ -72,6 +86,14 @@ final class RGPluginsHost: RGPluginRuntimeHost {
         case "ui.copyToClipboard":
             UIPasteboard.general.string = try Self.text(args.first, limit: 32_768)
             reply(.success(.null))
+        case "ui.openProfile":
+            try self.openProfile(args, allowed: allowed, reply: reply)
+        case "ui.pickFile":
+            try self.pickFile(args, allowed: allowed, reply: reply)
+        case "ui.pickPeer":
+            try self.pickPeer(args, allowed: allowed, reply: reply)
+        case "ui.notify":
+            try self.notify(args, allowed: allowed, reply: reply)
         case "ui.openURL":
             let url = try Self.text(args.first, limit: 2048)
             guard let components = URLComponents(string: url), components.scheme?.lowercased() == "https",
@@ -131,6 +153,8 @@ final class RGPluginsHost: RGPluginRuntimeHost {
             self.observe(self.context.engine.data.get(MessageData.Message(id: id)), allowed: allowed, reply: reply) { message in
                 reply(.success(message.flatMap(Self.messageJSON) ?? .null))
             }
+        case "telegram.searchMessages":
+            try self.searchMessages(args, allowed: allowed, reply: reply)
         case "telegram.exportMessageLink":
             let id = try Self.cloudMessageId(Self.messageId(args))
             self.observe(self.context.engine.messages.exportMessageLink(peerId: id.peerId, messageId: id), allowed: allowed, reply: reply) { link in
@@ -138,10 +162,28 @@ final class RGPluginsHost: RGPluginRuntimeHost {
             }
         case "telegram.sendMessage":
             try self.sendMessage(args, allowed: allowed, reply: reply)
+        case "telegram.sendFile":
+            try self.sendMedia(args, defaultMediaType: "document", allowed: allowed, reply: reply)
+        case "telegram.sendMedia":
+            try self.sendMedia(args, defaultMediaType: nil, allowed: allowed, reply: reply)
+        case "telegram.forwardMessages":
+            try self.forwardMessages(args, allowed: allowed, reply: reply)
         case "telegram.editMessage":
             try self.editMessage(args, allowed: allowed, reply: reply)
         case "telegram.deleteMessages":
             try self.deleteMessages(args, allowed: allowed, reply: reply)
+        case "telegram.pinMessage":
+            try self.pinMessage(args, allowed: allowed, reply: reply)
+        case "telegram.archiveChat":
+            try self.archiveChat(args, allowed: allowed, reply: reply)
+        case "telegram.setMuted":
+            try self.setMuted(args, allowed: allowed, reply: reply)
+        case "telegram.markChatRead":
+            try self.markChatRead(args, allowed: allowed, reply: reply)
+        case "telegram.markAllChatsRead":
+            try self.markAllChatsRead(args, allowed: allowed, reply: reply)
+        case "ui.presentForm":
+            try self.presentForm(args, allowed: allowed, reply: reply)
         case "fetch":
             try self.fetch(args, allowed: allowed, reply: reply)
         default:
@@ -183,12 +225,252 @@ final class RGPluginsHost: RGPluginRuntimeHost {
 
     // MARK: Telegram mutations
 
+    private func resolveSendPeer(_ argument: RGJSONValue?, allowed: @escaping () -> Bool, reply: @escaping Reply, _ body: @escaping (PeerId) -> Void) throws {
+        if let id = try? Self.peerId(argument) {
+            body(id)
+            return
+        }
+        // Portable client_utils compatibility: accept Android-style negative
+        // dialog IDs and resolve them to the actual cloud group or channel.
+        guard let input = try? Self.text(argument, limit: 20), input.hasPrefix("-"),
+              let raw = Int64(input.dropFirst()), raw > 0 else { throw RGPluginHostError.arguments }
+        let groupId = PeerId(namespace: Namespaces.Peer.CloudGroup, id: PeerId.Id._internalFromInt64Value(raw))
+        let channelId = PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(raw))
+        self.observe(combineLatest(self.peer(groupId), self.peer(channelId)), allowed: allowed, reply: reply) { result in
+            guard let peer = result.0 ?? result.1 else {
+                reply(.failure(RGPluginHostError.unavailable))
+                return
+            }
+            body(peer.id)
+        }
+    }
+
     private func sendMessage(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
-        let id = try Self.peerId(args.first)
         let options = try Self.options(args.dropFirst(2).first, keys: ["parseMode", "silent", "silentPosting", "replyToMessageId"])
         let content = try Self.outgoingText(args.dropFirst().first, options: options)
         let silent = try Self.boolean(options["silentPosting"] ?? options["silent"], default: false)
-        let replyTo = try Self.optionalMessageId(options["replyToMessageId"], peer: id).map { EngineMessageReplySubject(messageId: $0, quote: nil, innerSubject: nil) }
+        try self.resolveSendPeer(args.first, allowed: allowed, reply: reply) { id in
+            var replyTo: EngineMessageReplySubject?
+            if let raw = options["replyToMessageId"], raw != .null,
+               let parsed = (try? Self.optionalMessageId(raw, peer: id)) ?? nil {
+                replyTo = EngineMessageReplySubject(messageId: parsed, quote: nil, innerSubject: nil)
+            }
+            self.performSendMessage(to: id, content: content, silent: silent, replyTo: replyTo, allowed: allowed, reply: reply)
+        }
+    }
+
+    private func sendMedia(_ args: [RGJSONValue], defaultMediaType: String?, allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.count == 2 || args.count == 3 else { throw RGPluginHostError.arguments }
+        let path = try Self.text(args.dropFirst().first, limit: 512)
+        let options = try Self.options(args.dropFirst(2).first, keys: [
+            "mediaType", "fileName", "mimeType", "caption", "parseMode", "silent", "silentPosting",
+            "replyToMessageId", "width", "height", "duration", "round", "isVoice", "title", "performer"
+        ])
+        guard let data = self.fileStore.readMediaData(path), !data.isEmpty else { throw RGPluginHostError.unavailable }
+        let fallbackName = (path as NSString).lastPathComponent
+        let fileName = try Self.optionalText(options["fileName"], limit: 120).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackName
+        guard !fileName.isEmpty, fileName != ".", fileName != ".." else { throw RGPluginHostError.arguments }
+        let mimeType = try Self.optionalText(options["mimeType"], limit: 100) ?? RGPluginPickedFile.mimeType(forFileName: fileName)
+        var requestedType = try Self.optionalText(options["mediaType"], limit: 24)?.lowercased()
+        var round = try Self.boolean(options["round"], default: false)
+        let isVoice = try Self.boolean(options["isVoice"], default: false)
+        if requestedType == "round" || requestedType == "roundvideo" || requestedType == "videonote" {
+            requestedType = "video"
+            round = true
+        }
+        let chosenType: String
+        if let requestedType {
+            guard ["photo", "video", "audio", "voice", "document"].contains(requestedType) else { throw RGPluginHostError.arguments }
+            chosenType = requestedType == "voice" ? "audio" : requestedType
+        } else if let defaultMediaType {
+            chosenType = defaultMediaType
+        } else {
+            let inferred = RGPluginPickedFile.kind(forFileName: fileName, mimeType: mimeType)
+            chosenType = round ? "video" : ((inferred == "document" && isVoice) ? "audio" : inferred)
+        }
+        let captionText = try Self.optionalText(options["caption"], limit: 4096) ?? ""
+        let caption: (text: String, entities: [MessageTextEntity]) = try captionText.isEmpty ? (text: "", entities: []) : Self.outgoingText(.string(captionText), options: options)
+        let silent = try Self.boolean(options["silentPosting"] ?? options["silent"], default: false)
+        let width = try Self.optionalInt(options["width"], min: 0, max: 8192) ?? 0
+        let height = try Self.optionalInt(options["height"], min: 0, max: 8192) ?? 0
+        let duration = try Self.optionalDouble(options["duration"], min: 0, max: 86_400) ?? 0
+        let title = try Self.optionalText(options["title"], limit: 120)
+        let performer = try Self.optionalText(options["performer"], limit: 120)
+        try self.resolveSendPeer(args.first, allowed: allowed, reply: reply) { id in
+            var replyTo: EngineMessageReplySubject?
+            if let raw = options["replyToMessageId"], raw != .null,
+               let parsed = (try? Self.optionalMessageId(raw, peer: id)) ?? nil {
+                replyTo = EngineMessageReplySubject(messageId: parsed, quote: nil, innerSubject: nil)
+            }
+            self.performSendMedia(
+                to: id, data: data, fileName: fileName, mimeType: mimeType, mediaType: chosenType,
+                round: round, isVoice: isVoice || requestedType == "voice", width: width, height: height,
+                duration: duration, title: title, performer: performer, caption: caption, silent: silent,
+                replyTo: replyTo, allowed: allowed, reply: reply
+            )
+        }
+    }
+
+    private func performSendMedia(to id: PeerId, data fileData: Data, fileName: String, mimeType: String, mediaType: String,
+                                  round: Bool, isVoice: Bool, width: Int, height: Int, duration: Double,
+                                  title: String?, performer: String?,
+                                  caption: (text: String, entities: [MessageTextEntity]), silent: Bool,
+                                  replyTo: EngineMessageReplySubject?, allowed: @escaping () -> Bool, reply: @escaping Reply) {
+        let data = self.context.engine.data.get(PeerData.Peer(id: id), PeerData.SendPaidMessageStars(id: id))
+        self.observe(data, allowed: allowed, reply: reply) { data in
+            guard let peer = data.0, data.1 == nil, !peer.isDeleted, !peer.isService else {
+                reply(.failure(RGPluginHostError.unavailable))
+                return
+            }
+            let action = MediaActionLabel(mediaType: mediaType, round: round, isVoice: isVoice)
+            var detail = "\(action.title): \(Self.displayLabel(fileName, limit: 100, fallback: "file")) • \(fileData.count) bytes"
+            if width > 0 && height > 0 {
+                detail += " • \(width)×\(height)"
+            }
+            if duration > 0 {
+                detail += String(format: " • %.1fs", duration)
+            }
+            if !caption.text.isEmpty {
+                detail += "\n\(Self.displayLabel(caption.text, limit: 180, fallback: ""))"
+            }
+            self.confirmMutation(action: action.title, peer: peer, detail: detail, destructive: false, allowed: allowed, reply: reply) {
+                self.observe(self.context.engine.data.get(PeerData.SendPaidMessageStars(id: id)), allowed: allowed, reply: reply) { price in
+                    guard price == nil, UIApplication.shared.applicationState == .active else {
+                        reply(.failure(RGPluginHostError.unavailable))
+                        return
+                    }
+                    let randomId = Int64.random(in: Int64.min ... Int64.max)
+                    let media: Media
+                    switch mediaType {
+                    case "photo":
+                        let measured = RGPluginPickedFile.imageDimensions(fileData)
+                        let pixelWidth = width > 0 ? width : measured.width
+                        let pixelHeight = height > 0 ? height : measured.height
+                        guard pixelWidth > 0, pixelHeight > 0 else {
+                            reply(.failure(RGPluginHostError.arguments))
+                            return
+                        }
+                        let resource = LocalFileMediaResource(fileId: randomId, size: Int64(fileData.count), isSecretRelated: false)
+                        self.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: fileData, synchronous: true)
+                        let representation = TelegramMediaImageRepresentation(
+                            dimensions: PixelDimensions(width: Int32(clamping: pixelWidth), height: Int32(clamping: pixelHeight)),
+                            resource: resource,
+                            progressiveSizes: [],
+                            immediateThumbnailData: nil
+                        )
+                        media = TelegramMediaImage(
+                            imageId: EngineMedia.Id(namespace: Namespaces.Media.LocalImage, id: randomId),
+                            representations: [representation],
+                            immediateThumbnailData: nil,
+                            reference: nil,
+                            partialReference: nil,
+                            flags: []
+                        )
+                    case "video":
+                        let pixelWidth = max(1, width > 0 ? width : 640)
+                        let pixelHeight = max(1, height > 0 ? height : (round ? pixelWidth : 640))
+                        let resource = LocalFileMediaResource(fileId: randomId, size: Int64(fileData.count), isSecretRelated: false)
+                        self.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: fileData, synchronous: true)
+                        var attributes: [TelegramMediaFileAttribute] = [.FileName(fileName: fileName)]
+                        attributes.append(.Video(
+                            duration: max(0, duration),
+                            size: PixelDimensions(width: Int32(clamping: pixelWidth), height: Int32(clamping: pixelHeight)),
+                            flags: round ? [.instantRoundVideo] : [],
+                            preloadSize: nil,
+                            coverTime: nil,
+                            videoCodec: nil
+                        ))
+                        media = TelegramMediaFile(
+                            fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: randomId),
+                            partialReference: nil,
+                            resource: resource,
+                            previewRepresentations: [],
+                            videoThumbnails: [],
+                            immediateThumbnailData: nil,
+                            mimeType: mimeType.isEmpty ? "video/mp4" : mimeType,
+                            size: Int64(fileData.count),
+                            attributes: attributes,
+                            alternativeRepresentations: []
+                        )
+                    case "audio":
+                        let resource = LocalFileMediaResource(fileId: randomId, size: Int64(fileData.count), isSecretRelated: false)
+                        self.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: fileData, synchronous: true)
+                        let attributes: [TelegramMediaFileAttribute] = [
+                            .FileName(fileName: fileName),
+                            .Audio(isVoice: isVoice, duration: Int(max(0, duration)), title: title, performer: performer, waveform: nil)
+                        ]
+                        media = TelegramMediaFile(
+                            fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: randomId),
+                            partialReference: nil,
+                            resource: resource,
+                            previewRepresentations: [],
+                            videoThumbnails: [],
+                            immediateThumbnailData: nil,
+                            mimeType: mimeType,
+                            size: Int64(fileData.count),
+                            attributes: attributes,
+                            alternativeRepresentations: []
+                        )
+                    default:
+                        let resource = LocalFileMediaResource(fileId: randomId, size: Int64(fileData.count), isSecretRelated: false)
+                        self.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: fileData, synchronous: true)
+                        media = TelegramMediaFile(
+                            fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: randomId),
+                            partialReference: nil,
+                            resource: resource,
+                            previewRepresentations: [],
+                            videoThumbnails: [],
+                            immediateThumbnailData: nil,
+                            mimeType: mimeType,
+                            size: Int64(fileData.count),
+                            attributes: [.FileName(fileName: fileName)],
+                            alternativeRepresentations: []
+                        )
+                    }
+                    var attributes: [MessageAttribute] = []
+                    if !caption.entities.isEmpty {
+                        attributes.append(TextEntitiesMessageAttribute(entities: caption.entities))
+                    }
+                    if silent {
+                        attributes.append(NotificationInfoMessageAttribute(flags: .muted))
+                    }
+                    let message = EnqueueMessage.message(
+                        text: caption.text,
+                        attributes: attributes,
+                        inlineStickers: [:],
+                        mediaReference: AnyMediaReference.standalone(media: media),
+                        threadId: nil,
+                        replyToMessageId: replyTo,
+                        replyToStoryId: nil,
+                        localGroupingKey: nil,
+                        correlationId: nil,
+                        bubbleUpEmojiOrStickersets: []
+                    )
+                    let signal = enqueueMessages(account: self.context.account, peerId: id, messages: [message], isPluginOrigin: true)
+                    self.observe(signal, allowed: allowed, reply: reply) { ids in
+                        let ids = ids.compactMap { $0 }
+                        guard !ids.isEmpty else { reply(.failure(RGPluginHostError.operationFailed)); return }
+                        reply(.success(.array(ids.map { .object(Self.messageIdJSON($0)) })))
+                    }
+                }
+            }
+        }
+    }
+
+    private struct MediaActionLabel {
+        let title: String
+        init(mediaType: String, round: Bool, isVoice: Bool) {
+            switch mediaType {
+            case "photo": self.title = "Send Photo"
+            case "video": self.title = round ? "Send Round Video" : "Send Video"
+            case "audio": self.title = isVoice ? "Send Voice Message" : "Send Audio"
+            default: self.title = "Send File"
+            }
+        }
+    }
+
+    private func performSendMessage(to id: PeerId, content: (text: String, entities: [MessageTextEntity]), silent: Bool,
+                                    replyTo: EngineMessageReplySubject?, allowed: @escaping () -> Bool, reply: @escaping Reply) {
         let data = self.context.engine.data.get(PeerData.Peer(id: id), PeerData.SendPaidMessageStars(id: id))
         self.observe(data, allowed: allowed, reply: reply) { data in
             guard let peer = data.0, data.1 == nil, !peer.isDeleted, !peer.isService else {
@@ -233,7 +515,7 @@ final class RGPluginsHost: RGPluginRuntimeHost {
 
     private func deleteMessages(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
         let peerId = try Self.peerId(args.first)
-        guard let argument = args.dropFirst().first, case let .array(values) = argument, (1 ... 20).contains(values.count) else { throw RGPluginHostError.arguments }
+        guard args.count == 2 || args.count == 3, let argument = args.dropFirst().first, case let .array(values) = argument, (1 ... 100).contains(values.count) else { throw RGPluginHostError.arguments }
         let ids = try values.map { value -> MessageId in
             guard let id = try Self.optionalMessageId(value, peer: peerId) else { throw RGPluginHostError.arguments }
             return id
@@ -261,11 +543,231 @@ final class RGPluginsHost: RGPluginRuntimeHost {
         }
     }
 
+    private func searchMessages(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.count == 1 || args.count == 2 else { throw RGPluginHostError.arguments }
+        let options = try Self.options(args.dropFirst().first, keys: ["query", "fromSelf", "limit", "all", "minDate", "maxDate", "threadId"])
+        let query = try Self.optionalText(options["query"], limit: 512) ?? ""
+        let fromSelf = try Self.boolean(options["fromSelf"], default: false)
+        let all = try Self.boolean(options["all"], default: false)
+        let limit = try Self.optionalInt(options["limit"], min: 1, max: 100) ?? 50
+        let minDate = try Self.optionalInt32(options["minDate"])
+        let maxDate = try Self.optionalInt32(options["maxDate"])
+        let threadId = try Self.optionalInt64(options["threadId"])
+        try self.resolveSendPeer(args.first, allowed: allowed, reply: reply) { peerId in
+            guard !Self.isServicePeer(peerId) else {
+                reply(.failure(RGPluginHostError.unavailable))
+                return
+            }
+            let fromId: PeerId? = fromSelf ? self.context.account.peerId : nil
+            let location = SearchMessagesLocation.peer(
+                peerId: peerId, fromId: fromId, tags: nil, reactions: nil,
+                threadId: threadId, minDate: minDate, maxDate: maxDate
+            )
+            let maximum = all ? 1000 : limit
+            func fetch(state: SearchMessagesState?, collected: [Message], lastId: Int32?) -> Signal<[Message], NoError> {
+                let remaining = maximum - collected.count
+                if remaining <= 0 {
+                    return .single(Array(collected.prefix(maximum)))
+                }
+                let pageLimit = Int32(max(1, min(limit, min(remaining, 100))))
+                return self.context.engine.messages.searchMessages(location: location, query: query, state: state, limit: pageLimit)
+                |> mapToSignal { result -> Signal<[Message], NoError> in
+                    let page = result.0.messages
+                    let merged = Array((collected + page).prefix(maximum))
+                    guard all, !result.0.completed, !page.isEmpty, merged.count < maximum else {
+                        return .single(merged)
+                    }
+                    let newLastId = page.last?.id.id
+                    if let lastId, let newLastId, newLastId >= lastId {
+                        return .single(merged)
+                    }
+                    return fetch(state: result.1, collected: merged, lastId: newLastId)
+                }
+            }
+            self.observe(fetch(state: nil, collected: [], lastId: nil), allowed: allowed, reply: reply) { messages in
+                let encoded: [RGJSONValue] = messages.compactMap { message in
+                    guard !message.containsSecretMedia, !message.isCopyProtected(),
+                          message.author.map({ !Self.isServicePeer($0.id) }) ?? true else { return nil }
+                    return Self.messageJSON(EngineMessage(message))
+                }
+                reply(.success(.array(encoded)))
+            }
+        }
+    }
+
+    private func forwardMessages(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.count == 3 || args.count == 4,
+              let rawIDs = args.dropFirst().first, case let .array(values) = rawIDs,
+              (1 ... 20).contains(values.count) else { throw RGPluginHostError.arguments }
+        let options = try Self.options(args.dropFirst(3).first, keys: ["silent", "hideAuthors", "hideCaptions"])
+        let silent = try Self.boolean(options["silent"], default: false)
+        let hideAuthors = try Self.boolean(options["hideAuthors"], default: false)
+        let hideCaptions = try Self.boolean(options["hideCaptions"], default: false)
+        try self.resolveSendPeer(args.first, allowed: allowed, reply: reply) { fromId in
+            do {
+                var ids: [MessageId] = []
+                for value in values {
+                    guard let id = try Self.optionalMessageId(value, peer: fromId) else { throw RGPluginHostError.arguments }
+                    ids.append(id)
+                }
+                guard Set(ids).count == ids.count else { throw RGPluginHostError.arguments }
+                try self.resolveSendPeer(args.dropFirst(2).first, allowed: allowed, reply: reply) { toId in
+                    let valid = self.context.account.postbox.transaction { transaction -> Bool in
+                        ids.allSatisfy { id in
+                            guard let message = transaction.getMessage(id) else { return false }
+                            return !message.containsSecretMedia && !message.isCopyProtected()
+                        }
+                    }
+                    let target = self.context.engine.data.get(PeerData.Peer(id: toId), PeerData.SendPaidMessageStars(id: toId))
+                    self.observe(target, allowed: allowed, reply: reply) { targetData in
+                        guard let peer = targetData.0, targetData.1 == nil, !peer.isDeleted, !peer.isService else {
+                            reply(.failure(RGPluginHostError.unavailable))
+                            return
+                        }
+                        self.observe(valid, allowed: allowed, reply: reply) { isValid in
+                            guard isValid else { reply(.failure(RGPluginHostError.unavailable)); return }
+                            let detail = "\(ids.count) message(s) from \(fromId.toInt64())"
+                                + (hideAuthors ? " • hidden authors" : "") + (hideCaptions ? " • hidden captions" : "")
+                                + (silent ? " • silent" : "")
+                            self.confirmMutation(action: "Forward Messages", peer: peer, detail: detail, destructive: false, allowed: allowed, reply: reply) {
+                                self.observe(self.context.engine.data.get(PeerData.SendPaidMessageStars(id: toId)), allowed: allowed, reply: reply) { price in
+                                    guard price == nil, UIApplication.shared.applicationState == .active else {
+                                        reply(.failure(RGPluginHostError.unavailable))
+                                        return
+                                    }
+                                    var attributes: [MessageAttribute] = []
+                                    if hideAuthors || hideCaptions {
+                                        attributes.append(ForwardOptionsMessageAttribute(hideNames: hideAuthors, hideCaptions: hideCaptions))
+                                    }
+                                    if silent {
+                                        attributes.append(NotificationInfoMessageAttribute(flags: .muted))
+                                    }
+                                    let messages: [EnqueueMessage] = ids.map { id in
+                                        .forward(source: id, threadId: nil, grouping: .none, attributes: attributes, correlationId: nil)
+                                    }
+                                    let signal = enqueueMessages(account: self.context.account, peerId: toId, messages: messages, isPluginOrigin: true)
+                                    self.observe(signal, allowed: allowed, reply: reply) { newIds in
+                                        let newIds = newIds.compactMap { $0 }
+                                        guard !newIds.isEmpty else { reply(.failure(RGPluginHostError.operationFailed)); return }
+                                        reply(.success(.array(newIds.map { .object(Self.messageIdJSON($0)) })))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch {
+                reply(.failure(error))
+            }
+        }
+    }
+
+    private func pinMessage(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.count == 3 || args.count == 4 else { throw RGPluginHostError.arguments }
+        let id = try Self.messageId(args)
+        let options = try Self.options(args.dropFirst(3).first, keys: ["unpin", "silent"])
+        let unpin = try Self.boolean(options["unpin"], default: false)
+        let silent = try Self.boolean(options["silent"], default: false)
+        let data = self.context.engine.data.get(PeerData.Peer(id: id.peerId), MessageData.Message(id: id))
+        self.observe(data, allowed: allowed, reply: reply) { data in
+            guard let peer = data.0, let message = data.1, !peer.isService, !message.containsSecretMedia, !message._asMessage().isCopyProtected() else {
+                reply(.failure(RGPluginHostError.unavailable))
+                return
+            }
+            let action = unpin ? "Unpin Message" : "Pin Message"
+            let detail = "Message #\(id.id)" + (silent ? " • silent" : "")
+            self.confirmMutation(action: action, peer: peer, detail: detail, destructive: false, allowed: allowed, reply: reply) {
+                let update: PinnedMessageUpdate = unpin
+                    ? .clear(id: id)
+                    : .pin(id: id, silent: silent, forThisPeerOnlyIfPossible: false)
+                let signal = self.context.engine.messages.requestUpdatePinnedMessage(peerId: id.peerId, update: update)
+                self.observe(signal, allowed: allowed, reply: reply) { _ in
+                    reply(.success(.bool(true)))
+                }
+            }
+        }
+    }
+
+    private func archiveChat(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.count == 2 || args.count == 3 else { throw RGPluginHostError.arguments }
+        let archived = try Self.boolean(args.dropFirst().first, default: false)
+        try self.resolveSendPeer(args.first, allowed: allowed, reply: reply) { id in
+            self.observe(self.peer(id), allowed: allowed, reply: reply) { peer in
+                guard let peer else { reply(.failure(RGPluginHostError.unavailable)); return }
+                let action = archived ? "Archive Chat" : "Unarchive Chat"
+                self.confirmMutation(action: action, peer: peer, detail: archived ? "Move to Archive" : "Move to All Chats", destructive: false, allowed: allowed, reply: reply) {
+                    let source = self.context.engine.peers.updatePeersGroupIdInteractively(peerIds: [id], groupId: archived ? .archive : .root)
+                    let signal = Signal<Void, NoError> { subscriber in
+                        return source.start(next: { _ in }, error: { _ in }, completed: {
+                            subscriber.putNext(())
+                            subscriber.putCompletion()
+                        })
+                    }
+                    self.observe(signal, allowed: allowed, reply: reply) { _ in
+                        reply(.success(.bool(true)))
+                    }
+                }
+            }
+        }
+    }
+
+    private func setMuted(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.count == 2 || args.count == 3 else { throw RGPluginHostError.arguments }
+        let muted = try Self.boolean(args.dropFirst().first, default: false)
+        try self.resolveSendPeer(args.first, allowed: allowed, reply: reply) { id in
+            self.observe(self.peer(id), allowed: allowed, reply: reply) { peer in
+                guard let peer else { reply(.failure(RGPluginHostError.unavailable)); return }
+                let action = muted ? "Mute Chat" : "Unmute Chat"
+                self.confirmMutation(action: action, peer: peer, detail: muted ? "Notifications muted" : "Notifications enabled", destructive: false, allowed: allowed, reply: reply) {
+                    let signal = self.context.engine.peers.updatePeerMuteSetting(peerId: id, threadId: nil, muteInterval: muted ? Int32.max : nil)
+                    self.observe(signal, allowed: allowed, reply: reply) { _ in
+                        reply(.success(.bool(true)))
+                    }
+                }
+            }
+        }
+    }
+
+    private func markChatRead(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.count == 1 || args.count == 2 else { throw RGPluginHostError.arguments }
+        try self.resolveSendPeer(args.first, allowed: allowed, reply: reply) { id in
+            self.observe(self.peer(id), allowed: allowed, reply: reply) { peer in
+                guard let peer else { reply(.failure(RGPluginHostError.unavailable)); return }
+                self.confirmMutation(action: "Mark as Read", peer: peer, detail: "All messages in this chat", destructive: false, allowed: allowed, reply: reply) {
+                    let signal = self.context.account.postbox.transaction { transaction -> MessageIndex? in
+                        return transaction.getTopPeerMessageIndex(peerId: id, namespace: Namespaces.Message.Cloud)
+                    }
+                    |> mapToSignal { index -> Signal<Void, NoError> in
+                        guard let index else { return .single(()) }
+                        return self.context.engine.messages.applyMaxReadIndexInteractively(index: index)
+                    }
+                    self.observe(signal, allowed: allowed, reply: reply) { _ in
+                        reply(.success(.bool(true)))
+                    }
+                }
+            }
+        }
+    }
+
+    private func markAllChatsRead(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.isEmpty else { throw RGPluginHostError.arguments }
+        self.confirmAction(action: "Mark All Chats as Read", detail: "All chats in this account", destructive: false, allowed: allowed, reply: reply) {
+            self.observe(self.context.engine.messages.markAllChatsAsRead(), allowed: allowed, reply: reply) { _ in
+                reply(.success(.bool(true)))
+            }
+        }
+    }
+
     private func confirmMutation(action: String, peer: EnginePeer, detail: String, destructive: Bool, allowed: @escaping () -> Bool, reply: @escaping Reply, confirmed: @escaping () -> Void) {
-        guard allowed() else { reply(.failure(RGPluginHostError.inactive)); return }
         let peerName = Self.displayLabel(peer.debugDisplayTitle, limit: 80, fallback: "Chat")
         let handle = peer.addressName.map { " @\(Self.displayLabel($0, limit: 32, fallback: ""))" } ?? ""
-        let message = "Plugin: \(self.pluginName)\nChat: \(peerName)\(handle) (\(peer.id.toInt64()))\n\n\(detail)"
+        let body = "Chat: \(peerName)\(handle) (\(peer.id.toInt64()))\n\n\(detail)"
+        self.confirmAction(action: action, detail: body, destructive: destructive, allowed: allowed, reply: reply, confirmed: confirmed)
+    }
+
+    private func confirmAction(action: String, detail: String, destructive: Bool, allowed: @escaping () -> Bool, reply: @escaping Reply, confirmed: @escaping () -> Void) {
+        guard allowed() else { reply(.failure(RGPluginHostError.inactive)); return }
+        let message = "Plugin: \(self.pluginName)\n\n\(detail)"
         let alert = UIAlertController(title: "Plugin Request: \(action)", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in reply(.failure(RGPluginHostError.cancelled)) })
         alert.addAction(UIAlertAction(title: action, style: destructive ? .destructive : .default) { _ in
@@ -280,15 +782,239 @@ final class RGPluginsHost: RGPluginRuntimeHost {
 
     // MARK: Native UI
 
-    private func present(_ alert: UIAlertController) throws {
+    private func openProfile(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        let value = try Self.text(args.first, limit: 64)
+        let signal: Signal<EnginePeer?, NoError>
+        if Self.isDecimal(value) {
+            signal = self.peer(try Self.peerId(.string(value)))
+        } else {
+            signal = try self.resolveUsername(.string(value))
+        }
+        self.observe(signal, allowed: allowed, reply: reply) { peer in
+            guard let peer, let navigationController = self.context.sharedContext.mainWindow?.viewController as? NavigationController else {
+                reply(.failure(RGPluginHostError.unavailable))
+                return
+            }
+            MainActor.assumeIsolated {
+                self.context.sharedContext.pushPeerInfoController(context: self.context, peer: peer, source: nil, push: { controller in
+                    guard allowed() else { return }
+                    navigationController.pushViewController(controller)
+                })
+            }
+            reply(.success(.bool(true)))
+        }
+    }
+
+    private func pickFile(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.isEmpty || args.count == 1, self.activePicker == nil else { throw RGPluginHostError.unavailable }
+        let options = try Self.options(args.first, keys: ["types", "maxBytes"])
+        var names = ["any"]
+        if let raw = options["types"], raw != .null {
+            guard case let .array(values) = raw, (1 ... 8).contains(values.count) else { throw RGPluginHostError.arguments }
+            names = try values.map { try Self.text($0, limit: 24).lowercased() }
+        }
+        var contentTypes: [UTType] = []
+        for name in names {
+            switch name {
+            case "image", "photo": contentTypes.append(.image)
+            case "video", "movie": contentTypes.append(.movie)
+            case "audio", "voice": contentTypes.append(.audio)
+            case "any", "document", "file": contentTypes.append(.item)
+            default: throw RGPluginHostError.arguments
+            }
+        }
+        let maxBytes = try Self.optionalInt(options["maxBytes"], min: 1, max: RGPluginFileStore.maxMediaBytes) ?? RGPluginFileStore.maxMediaBytes
+        guard let presenter = try? self.topPresenter() else { throw RGPluginHostError.unavailable }
+        let picker = RGPluginDocumentPicker(forOpeningContentTypes: contentTypes, asCopy: true)
+        picker.delegate = picker
+        picker.allowsMultipleSelection = false
+        let fileStore = self.fileStore
+        picker.onPick = { [weak self] url in
+            guard let self else { return }
+            self.activePicker = nil
+            DispatchQueue.global(qos: .userInitiated).async {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let originalName = url.lastPathComponent
+                let ext = (originalName as NSString).pathExtension.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+                let relativePath = "picked/" + UUID().uuidString + (ext.isEmpty ? "" : "." + String(ext.prefix(12)))
+                guard let size = fileStore.importFile(from: url, to: relativePath, maxBytes: maxBytes) else {
+                    DispatchQueue.main.async { reply(.failure(RGPluginHostError.arguments)) }
+                    return
+                }
+                let mimeType = RGPluginPickedFile.mimeType(forFileName: originalName)
+                let kind = RGPluginPickedFile.kind(forFileName: originalName, mimeType: mimeType)
+                let finish: (Int, Int, Double) -> Void = { width, height, duration in
+                    DispatchQueue.main.async {
+                        guard allowed() else { reply(.failure(RGPluginHostError.inactive)); return }
+                        let info = RGPluginPickedFile(
+                            relativePath: relativePath,
+                            name: String(originalName.prefix(255)),
+                            size: size,
+                            mimeType: mimeType,
+                            mediaType: kind,
+                            width: width,
+                            height: height,
+                            duration: duration
+                        )
+                        reply(.success(info.json()))
+                    }
+                }
+                if kind == "photo" {
+                    let dimensions = fileStore.readMediaData(relativePath).map(RGPluginPickedFile.imageDimensions) ?? (0, 0)
+                    finish(dimensions.0, dimensions.1, 0)
+                } else if kind == "video", let sandboxURL = fileStore.fileURL(relativePath) {
+                    RGPluginPickedFile.videoMetadata(url: sandboxURL) { width, height, duration in
+                        finish(width, height, duration)
+                    }
+                } else {
+                    finish(0, 0, 0)
+                }
+            }
+        }
+        picker.onCancel = { [weak self] in
+            self?.activePicker = nil
+            reply(.success(.null))
+        }
+        self.activePicker = picker
+        presenter.present(picker, animated: true)
+    }
+
+    private func pickPeer(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.isEmpty || args.count == 1, self.activePeerPicker == nil else { throw RGPluginHostError.unavailable }
+        let options = try Self.options(args.first, keys: ["title", "multiple", "filter", "excludeSelf"])
+        let title = try Self.optionalText(options["title"], limit: 120)
+        let multiple = try Self.boolean(options["multiple"], default: false)
+        let excludeSelf = try Self.boolean(options["excludeSelf"], default: true)
+        let filterName = try Self.optionalText(options["filter"], limit: 24)?.lowercased() ?? "any"
+        var filter: ChatListNodePeersFilter = [.excludeDisabled, .doNotSearchMessages]
+        switch filterName {
+        case "any", "all": break
+        case "users", "user": filter.insert(.onlyPrivateChats)
+        case "groups", "group": filter.insert(.onlyGroups)
+        case "channels", "channel": filter.insert(.onlyChannels)
+        case "writeable", "send": filter.insert(.onlyWriteable)
+        default: throw RGPluginHostError.arguments
+        }
+        let navigationController = self.context.sharedContext.mainWindow?.viewController as? NavigationController
+        guard let navigationController else { throw RGPluginHostError.unavailable }
+        let controller = self.context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(
+            context: self.context,
+            filter: filter,
+            hasFilters: false,
+            hasChatListSelector: true,
+            hasContactSelector: true,
+            hasGlobalSearch: true,
+            title: title,
+            multipleSelection: multiple,
+            multipleSelectionLimit: multiple ? 64 : nil,
+            excludedPeerIds: excludeSelf ? Set([self.context.account.peerId]) : []
+        ))
+        var finished = false
+        let finish: (RGJSONValue) -> Void = { [weak self] value in
+            if finished { return }
+            finished = true
+            self?.activePeerPicker = nil
+            reply(.success(value))
+        }
+        if multiple {
+            controller.multiplePeersSelected = { [weak controller] peers, _, _, _, _, _ in
+                controller?.dismiss()
+                finish(.array(peers.prefix(64).map(Self.peerJSON)))
+            }
+        } else {
+            controller.peerSelected = { [weak controller] peer, _ in
+                controller?.dismiss()
+                finish(Self.peerJSON(peer))
+            }
+        }
+        controller.customDismiss = { [weak controller] in
+            controller?.dismiss()
+            finish(.null)
+        }
+        self.activePeerPicker = controller
+        navigationController.pushViewController(controller)
+    }
+
+    private func notify(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.count == 1 else { throw RGPluginHostError.arguments }
+        let options = try Self.object(args.first)
+        let title = try Self.optionalText(options["title"], limit: 120) ?? self.pluginName
+        let body = try Self.optionalText(options["body"], limit: 1024) ?? ""
+        guard !body.isEmpty else { throw RGPluginHostError.arguments }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: "org.raygram.plugin.\(UUID().uuidString)", content: content, trigger: nil)
+        let center = UNUserNotificationCenter.current()
+        let add: () -> Void = {
+            center.add(request) { error in
+                DispatchQueue.main.async {
+                    guard allowed() else { reply(.failure(RGPluginHostError.inactive)); return }
+                    if error == nil {
+                        reply(.success(.bool(true)))
+                    } else {
+                        reply(.failure(RGPluginHostError.operationFailed))
+                    }
+                }
+            }
+        }
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                add()
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                    if granted {
+                        add()
+                    } else {
+                        DispatchQueue.main.async {
+                            guard allowed() else { reply(.failure(RGPluginHostError.inactive)); return }
+                            reply(.failure(RGPluginHostError.cancelled))
+                        }
+                    }
+                }
+            default:
+                DispatchQueue.main.async {
+                    guard allowed() else { reply(.failure(RGPluginHostError.inactive)); return }
+                    reply(.failure(RGPluginHostError.unavailable))
+                }
+            }
+        }
+    }
+
+    private func presentForm(_ args: [RGJSONValue], allowed: @escaping () -> Bool, reply: @escaping Reply) throws {
+        guard args.count == 1, allowed(), self.activeForm == nil else { throw RGPluginHostError.unavailable }
+        let spec = try RGPluginFormSpec.parse(args.first)
+        let presenter = MainActor.assumeIsolated {
+            RGPluginFormPresenter.present(context: self.context, pluginName: self.pluginName, spec: spec, completion: { [weak self] result in
+                DispatchQueue.main.async {
+                    self?.activeForm = nil
+                    reply(result)
+                }
+            })
+        }
+        guard let presenter else { throw RGPluginHostError.unavailable }
+        self.activeForm = presenter
+    }
+
+    private func topPresenter() throws -> UIViewController {
         guard UIApplication.shared.applicationState == .active,
               var presenter = self.context.sharedContext.mainWindow?.viewController?.view.window?.rootViewController else {
             throw RGPluginHostError.unavailable
         }
-        while let presented = presenter.presentedViewController { presenter = presented }
+        while let presented = presenter.presentedViewController, !presented.isBeingDismissed {
+            presenter = presented
+        }
         guard !(presenter is UIAlertController), presenter.viewIfLoaded?.window != nil, !presenter.isBeingDismissed else {
             throw RGPluginHostError.unavailable
         }
+        return presenter
+    }
+
+    private func present(_ alert: UIAlertController) throws {
+        let presenter = try self.topPresenter()
         presenter.present(alert, animated: true)
     }
 
@@ -420,6 +1146,39 @@ final class RGPluginsHost: RGPluginRuntimeHost {
         return bool
     }
 
+    private static func optionalInt(_ value: RGJSONValue?, min: Int, max: Int) throws -> Int? {
+        guard let value, value != .null else { return nil }
+        guard let number = value.doubleValue, number.isFinite, number.rounded(.towardZero) == number,
+              number >= Double(min), number <= Double(max) else { throw RGPluginHostError.arguments }
+        return Int(number)
+    }
+
+    private static func optionalDouble(_ value: RGJSONValue?, min: Double, max: Double) throws -> Double? {
+        guard let value, value != .null else { return nil }
+        guard let number = value.doubleValue, number.isFinite, number >= min, number <= max else { throw RGPluginHostError.arguments }
+        return number
+    }
+
+    private static func optionalInt32(_ value: RGJSONValue?) throws -> Int32? {
+        guard let value, value != .null else { return nil }
+        if let text = value.stringValue {
+            guard let parsed = Int32(text) else { throw RGPluginHostError.arguments }
+            return parsed
+        }
+        guard let number = value.doubleValue, number.isFinite, let parsed = Int32(exactly: number) else { throw RGPluginHostError.arguments }
+        return parsed
+    }
+
+    private static func optionalInt64(_ value: RGJSONValue?) throws -> Int64? {
+        guard let value, value != .null else { return nil }
+        if let text = value.stringValue {
+            guard let parsed = Int64(text) else { throw RGPluginHostError.arguments }
+            return parsed
+        }
+        guard let number = value.doubleValue, number.isFinite, let parsed = Int64(exactly: number) else { throw RGPluginHostError.arguments }
+        return parsed
+    }
+
     private static func isDecimal(_ string: String) -> Bool {
         return !string.isEmpty && string.utf8.allSatisfy { (48 ... 57).contains($0) }
     }
@@ -529,6 +1288,7 @@ final class RGPluginsHost: RGPluginRuntimeHost {
         result["timestamp"] = .number(Double(message.timestamp))
         result["authorId"] = message.author.map { .string(String($0.id.toInt64())) } ?? .null
         result["isOutgoing"] = .bool(!message.flags.contains(.Incoming))
+        RGPluginsHookRouter.addCounters(message.attributes, to: &result)
         if let attribute = message.attributes.first(where: { $0 is TextEntitiesMessageAttribute }) as? TextEntitiesMessageAttribute {
             result["entities"] = .array(attribute.entities.compactMap(Self.entityJSON))
         }
@@ -560,6 +1320,23 @@ final class RGPluginsHost: RGPluginRuntimeHost {
         }
         fields["type"] = .string(type)
         return .object(fields)
+    }
+}
+
+private final class RGPluginDocumentPicker: UIDocumentPickerViewController, UIDocumentPickerDelegate {
+    var onPick: ((URL) -> Void)?
+    var onCancel: (() -> Void)?
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if let url = urls.first {
+            self.onPick?(url)
+        } else {
+            self.onCancel?()
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        self.onCancel?()
     }
 }
 

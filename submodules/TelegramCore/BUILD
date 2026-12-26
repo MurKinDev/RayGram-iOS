@@ -3,18 +3,13 @@ load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 
 sgdeps = [
-    "//Raygram/RGGTranslate:RGGTranslate",
     "//Raygram/RGSimpleSettings:RGSimpleSettings",
     "//Raygram/RGWebSettingsScheme:RGWebSettingsScheme",
-    "//Raygram/RGGHSettingsScheme:RGGHSettingsScheme",
-    "//Raygram/RGConfig:RGConfig",
     "//Raygram/RGLogging:RGLogging",
 ]
 
 sgsrc = [
-    "//Raygram/RGIQTP:RGIQTP",
     # MARK: Swiftgram
-    "//Raygram/RGServerSuggestions:RGServerSuggestions",
     "//Raygram/RGTranslate:RGTranslate",
     "//Raygram/RGLocalizationInfoExtension:RGLocalizationInfoExtension",
     #

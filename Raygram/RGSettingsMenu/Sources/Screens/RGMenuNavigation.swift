@@ -62,13 +62,9 @@ func rgPresentToast(context: AccountContext, text: String, present: (ViewControl
     ))
 }
 
-/// "13.0 (12345)" from the main bundle. Not translated: digits only.
-func rgAppVersionString() -> String {
+func rgAppVersionString(includeBuild: Bool = true) -> String {
     let info = Bundle.main.infoDictionary
     let version = info?["CFBundleShortVersionString"] as? String ?? ""
-    let build = info?["CFBundleVersion"] as? String ?? ""
-    if build.isEmpty {
-        return version
-    }
+    guard includeBuild, let build = info?["CFBundleVersion"] as? String, !build.isEmpty else { return version }
     return "\(version) (\(build))"
 }

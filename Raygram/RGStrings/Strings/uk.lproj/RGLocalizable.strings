@@ -231,8 +231,6 @@
 "PayWall.RestorePurchases" = "Відновити покупки";
 "PayWall.Terms" = "Умови обслуговування";
 "PayWall.Privacy" = "Політика конфіденційності";
-"PayWall.TermsURL" = "https://raygram.app/terms";
-"PayWall.PrivacyURL" = "https://raygram.app/privacy";
 "PayWall.Notice.Markdown" = "Підписуючись на RayGram Pro, ви погоджуєтеся з [Умовами обслуговування RayGram](%1$@) та [Політикою конфіденційності](%2$@).";
 "PayWall.Notice.Raw" = "Підписуючись на RayGram Pro, ви погоджуєтеся з Умовами обслуговування RayGram та Політикою конфіденційності.";
 

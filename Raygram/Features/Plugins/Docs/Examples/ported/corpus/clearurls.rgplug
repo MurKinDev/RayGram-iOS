@@ -1,0 +1,90 @@
+# @language python
+# @permissions composer
+from raygram import BasePlugin
+import re
+from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
+
+__id__ = "org.example.port.clearurls"
+__name__ = "ClearURLs"
+__version__ = "1.0.6"
+__author__ = "@zwylair"
+__description__ = "Clears tracking query parameters from sent URLs (utm_*, fbclid, gclid, ref, si, feature, etc.), strips fragments and shortens YouTube watch links to youtu.be. iOS port of the exteraGram ClearURLs cleaner; optional ZwyLib auto-updater is omitted."
+
+DEFAULT_RULES = [
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+    "fb_action_ids", "fb_action_types", "fb_ref", "fb_source", "fbclid",
+    "gclid", "gclsrc", "dclid", "msclkid",
+    "mc_cid", "mc_eid", "igshid", "igsh", "si@*.youtube.com", "si@youtu.be",
+    "feature@*.youtube.com", "kw@*.youtube.com", "pp@*.youtube.com", "t@*.x.com",
+    "s@*.x.com", "ref_*@*.twitter.com", "t@*.twitter.com", "s@*.twitter.com",
+    "ref_@amazon.*", "tag@amazon.*", "pd_rd_*@amazon.*", "psc@amazon.*",
+    "spm@*.aliexpress.com", "scm@*.aliexpress.com", "aff_platform", "aff_trace_key",
+    "_openstat", "yclid", "mkt_tok", "vero_conv", "vero_id", "trk", "smid",
+]
+
+
+def _escape(text):
+    return re.escape(text).replace(r"\*", ".+?")
+
+
+class ClearURLs(BasePlugin):
+    def on_plugin_load(self):
+        self.universal_rules = []
+        self.host_rules = []
+        for rule in DEFAULT_RULES:
+            if "@" not in rule:
+                self.universal_rules.append(re.compile("^" + _escape(rule) + "$"))
+            else:
+                param, host = rule.split("@", 1)
+                param_regex = re.compile("^" + _escape(param) + "$")
+                if host.startswith("*."):
+                    host_regex = re.compile("^(?:.+\\.)?" + re.escape(host[2:]) + "$")
+                else:
+                    host_regex = re.compile("^" + _escape(host) + "$")
+                self.host_rules.append((host_regex, param_regex))
+
+    def _should_remove(self, param, hostname):
+        if any(rule.match(param) for rule in self.universal_rules):
+            return True
+        for host_regex, param_regex in self.host_rules:
+            if host_regex.match(hostname) and param_regex.match(param):
+                return True
+        return False
+
+    def clean_url(self, url):
+        try:
+            parsed = urlparse(url)
+        except Exception:
+            return url
+        hostname = parsed.hostname or ""
+        query_params = parse_qsl(parsed.query, keep_blank_values=True)
+        cleaned_params = [(k, v) for k, v in query_params if not self._should_remove(k, hostname)]
+        new_netloc = parsed.netloc
+        new_path = parsed.path
+        new_query = urlencode(cleaned_params)
+        if hostname in ("www.youtube.com", "youtube.com"):
+            params_dict = dict(cleaned_params)
+            if parsed.path.startswith("/watch") and params_dict.get("v"):
+                video_id = params_dict["v"]
+                new_netloc = "youtu.be"
+                new_path = "/" + video_id
+                cleaned_params = [(k, v) for k, v in cleaned_params if k != "v"]
+                new_query = urlencode(cleaned_params)
+        cleaned = parsed._replace(netloc=new_netloc, path=new_path, query=new_query, fragment="")
+        return urlunparse(cleaned).rstrip("/")
+
+    def process_message(self, message):
+        return re.sub(
+            r"https?://[^\s<]+[^<.,:;\"')\]\s]",
+            lambda match: self.clean_url(match.group(0)),
+            message,
+        )
+
+    def on_will_send_text(self, event):
+        text = event.get("text", "")
+        if not isinstance(text, str) or not text or not re.search(r"https?://", text):
+            return None
+        cleaned = self.process_message(text)
+        if cleaned == text:
+            return None
+        return {"text": cleaned}

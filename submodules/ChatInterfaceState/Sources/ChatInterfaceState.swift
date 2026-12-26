@@ -946,6 +946,24 @@ public final class ChatInterfaceState: Codable, Equatable {
         return decodedState
     }
 
+    /// Recheck the approved draft against the latest stored state, including the topic.
+    /// No state is written when decoding, validation or encoding fails.
+    public static func updateDraftAtomically(engine: TelegramEngine, peerId: EnginePeer.Id, threadId: Int64?, _ transform: @escaping (ChatInterfaceState) -> ChatInterfaceState?) -> Signal<Bool, NoError> {
+        return engine.peers.updateOpaqueChatInterfaceStateAtomically(peerId: peerId, threadId: threadId) { previous in
+            guard previous?.mediaDraftState == nil else { return nil }
+            let current: ChatInterfaceState
+            if let data = previous?.opaqueData {
+                guard let decoded = try? EngineDecoder.decode(ChatInterfaceState.self, from: data) else { return nil }
+                current = decoded.withUpdatedSynchronizeableInputState(previous?.synchronizeableInputState)
+            } else {
+                current = ChatInterfaceState().withUpdatedSynchronizeableInputState(previous?.synchronizeableInputState)
+            }
+            guard current.mediaDraftState == nil, let updated = transform(current), updated.mediaDraftState == nil,
+                  let data = try? EngineEncoder.encode(updated) else { return nil }
+            return OpaqueChatInterfaceState(opaqueData: data, historyScrollMessageIndex: updated.historyScrollMessageIndex, mediaDraftState: nil, synchronizeableInputState: updated.synchronizeableInputState)
+        }
+    }
+
     public static func update(engine: TelegramEngine, peerId: EnginePeer.Id, threadId: Int64?, _ f: @escaping (ChatInterfaceState) -> ChatInterfaceState) -> Signal<Never, NoError> {
         return engine.peers.getOpaqueChatInterfaceState(peerId: peerId, threadId: threadId)
         |> mapToSignal { previousOpaqueState -> Signal<Never, NoError> in

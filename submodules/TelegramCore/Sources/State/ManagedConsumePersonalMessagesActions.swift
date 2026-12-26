@@ -224,7 +224,10 @@ func managedReadReactionOrPollVoteActions(postbox: Postbox, network: Network, st
 
 private func synchronizeConsumeMessageContents(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, id: MessageId) -> Signal<Void, NoError> {
     // RAY: a mention or reply seen in ray mode stays seen on the device only (RGPresenceHooks.sendReadReceipt)
-    if let rgLocal = rgConsumePersonalMessageLocallyIfKept(postbox: postbox, accountPeerId: stateManager.accountPeerId, id: id) { return rgLocal }
+    if !rgShouldSendReadReceipt(peerId: id.peerId, kind: .messageContents(ids: [id]), accountPeerId: stateManager.accountPeerId) {
+        rgKeepMentionRead(transaction: transaction, id: id)
+        return .complete()
+    }
     if id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup {
         return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: [id.id])), logTag: "ConsumePersonalMessagesActions", describe: { "messages.readMessageContents" })
             |> map(Optional.init)

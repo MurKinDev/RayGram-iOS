@@ -459,7 +459,7 @@ private func rgBuildMenuEntries(screen: RGMenuScreenID, tab: RGMenuTabDescriptor
 
 private func rgBuildRootEntries(menuContext: RGMenuContext, state: RGMenuScreenState, result: inout RGMenuBuildResult) {
     // «Версия 13.0 (186)»: the build number follows the version, as on the About screen.
-    result.entries.append(RGMenuEntry(id: .header, key: RGMenuSortKey(section: 0, rank: 1, order: 0, tie: ""), section: 0, payload: .header(title: RGAppStrings.Menu.title, version: RGAppStrings.Menu.Root.version(version: rgAppVersionString())), menuContext: menuContext))
+    result.entries.append(RGMenuEntry(id: .header, key: RGMenuSortKey(section: 0, rank: 1, order: 0, tie: ""), section: 0, payload: .header(title: RGAppStrings.Menu.title, version: RGAppStrings.Menu.Root.version(version: rgAppVersionString(includeBuild: false))), menuContext: menuContext))
     result.entries.append(RGMenuEntry(id: .search, key: RGMenuSortKey(section: 1, rank: 1, order: 0, tie: ""), section: 1, payload: .search(text: state.query, placeholder: RGAppStrings.Menu.Root.searchPlaceholder), menuContext: menuContext))
 
     let query = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -669,4 +669,16 @@ private func rgConfirmScreenReset(bindings: [RGMenuAnyBinding], menuContext: RGM
             }
         })
     ]))
+}
+
+/// Entry point from feature screens outside the settings navigation tree.
+public func rgOpenMenuTab(context: AccountContext, tab: RGMenuTabID, navigation: NavigationController) {
+    let screen = RGMenuScreenID.tab(tab)
+    rgMenuWithAccess(.screen(screen), path: rgMenuScreenPathIds(screen), context: context) { [weak navigation] in
+        guard let navigation, let controller = rgMakeMenuScreen(context: context, screen: screen, focusRowId: nil) else {
+            return nil
+        }
+        navigation.pushViewController(controller)
+        return controller
+    }
 }

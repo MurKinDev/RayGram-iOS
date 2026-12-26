@@ -2,7 +2,7 @@ import Foundation
 import JavaScriptCore
 
 public enum RGPluginPermission: String, CaseIterable {
-    case network, messages, send, edit, delete, ui, menus, decorations, composer
+    case network, messages, send, edit, delete, manage, ui, menus, decorations, composer, secrets, files
 }
 
 struct RGPluginRuntimeSnapshot {
@@ -14,6 +14,11 @@ struct RGPluginRuntimeSnapshot {
 protocol RGPluginRuntimeHost: AnyObject {
     func invoke(_ operation: String, arguments: [RGJSONValue], isActive: @escaping () -> Bool, completion: @escaping (Result<RGJSONValue, Error>) -> Void)
     func parseMarkdown(_ text: String) -> RGJSONValue
+    func languageCode() -> String
+}
+
+extension RGPluginRuntimeHost {
+    func languageCode() -> String { "en" }
 }
 
 enum RGPluginRuntimeError: LocalizedError {
@@ -154,8 +159,25 @@ final class RGPluginJSRuntime {
             runtime.callable = context.evaluateScript("(function(value) { return typeof value === 'function'; })")
             runtime.stringify = context.evaluateScript("JSON.stringify.bind(JSON)")
             runtime.settlePromise = context.evaluateScript("(function(resolve, then) { return function(value, ok, fail) { return then.call(resolve(value), ok, fail); }; })(Promise.resolve.bind(Promise), Promise.prototype.then)")
-            let source = URL(fileURLWithPath: runtime.record.fileName).lastPathComponent
-            context.evaluateScript(code, withSourceURL: URL(string: "raygram-plugin:///\(source)"))
+            if runtime.record.metadata.isPython {
+                do {
+                    let python = try RGPluginPython.resources.get()
+                    for script in python.scripts {
+                        context.evaluateScript(script.source, withSourceURL: script.url)
+                        if let message = runtime.takeException() { throw RGPluginRuntimeError.script(message) }
+                    }
+                    guard runtime.isActive, let load = context.objectForKeyedSubscript("__rgLoadPython"), runtime.isFunction(load) else {
+                        throw RGPluginRuntimeError.unavailable
+                    }
+                    load.call(withArguments: [code, python.sdk, python.compat])
+                } catch {
+                    runtime.finishLoad(.failure(error), result: result)
+                    return
+                }
+            } else {
+                let source = URL(fileURLWithPath: runtime.record.fileName).lastPathComponent
+                context.evaluateScript(code, withSourceURL: URL(string: "raygram-plugin:///\(source)"))
+            }
             if let message = runtime.takeException() {
                 runtime.finishLoad(.failure(RGPluginRuntimeError.script(message)), result: result)
                 return
@@ -279,7 +301,7 @@ final class RGPluginJSRuntime {
                 self.lock.lock()
                 let expired = self.active && self.runningJob == job
                 self.lock.unlock()
-                if expired { self.fail("JavaScript execution timed out. Reload or restart RayGram to re-enable the plugin.") }
+                if expired { self.fail("Plugin execution timed out. Reload or restart RayGram to re-enable the plugin.") }
             }
             Self.watchdog.asyncAfter(deadline: .now() + 2, execute: watchdog)
             body(self)
@@ -457,7 +479,7 @@ final class RGPluginJSRuntime {
         case .willSendText: return self.grants.contains(.composer)
         case .sendMessage, .incomingMessage, .messageEdited, .messageDeleted: return self.grants.contains(.messages)
         case .messageDecoration: return self.grants.contains(.decorations)
-        case .appEvent: return true
+        case .appEvent, .screenshot: return true
         }
     }
 
@@ -466,7 +488,7 @@ final class RGPluginJSRuntime {
             (.willSendText, ["onWillSendText", "on_will_send_text"]), (.sendMessage, ["onSendMessage", "on_send_message"]),
             (.incomingMessage, ["onIncomingMessage", "on_incoming_message"]), (.messageEdited, ["onMessageEdited", "on_message_edited"]),
             (.messageDeleted, ["onMessageDeleted", "on_message_deleted"]), (.messageDecoration, ["onMessageDecoration", "on_message_decoration"]),
-            (.appEvent, ["onAppEvent", "on_app_event"])
+            (.appEvent, ["onAppEvent", "on_app_event"]), (.screenshot, ["onScreenshot", "on_screenshot"])
         ]
         for (hook, aliases) in names where self.permits(hook) {
             if let name = aliases.first(where: { self.isFunction(self.instance?.forProperty($0)) }) { self.instanceHooks[hook] = name }
@@ -553,13 +575,14 @@ final class RGPluginJSRuntime {
     private func permission(for operation: String) -> RGPluginPermission? {
         switch operation {
         case "fetch": return .network
-        case "telegram.getSelf", "telegram.getPeer", "telegram.resolveUsername", "telegram.getMessage", "telegram.exportMessageLink": return .messages
-        case "telegram.sendMessage": return .send
+        case "telegram.getSelf", "telegram.getPeer", "telegram.resolveUsername", "telegram.getMessage", "telegram.exportMessageLink", "telegram.searchMessages": return .messages
+        case "telegram.sendMessage", "telegram.sendFile", "telegram.sendMedia", "telegram.forwardMessages": return .send
         case "telegram.editMessage": return .edit
         case "telegram.deleteMessages": return .delete
+        case "telegram.pinMessage", "telegram.archiveChat", "telegram.setMuted", "telegram.markChatRead", "telegram.markAllChatsRead": return .manage
         case "ui.replaceComposerText": return .composer
         case "ui.redrawMessage", "ui.redrawAllMessages": return .decorations
-        case "ui.bulletin", "ui.alert", "ui.prompt", "ui.actionSheet", "ui.copyToClipboard", "ui.openURL", "ui.openChat": return .ui
+        case "ui.bulletin", "ui.alert", "ui.prompt", "ui.actionSheet", "ui.presentForm", "ui.copyToClipboard", "ui.openURL", "ui.openChat", "ui.openProfile", "ui.pickFile", "ui.pickPeer", "ui.notify": return .ui
         default: return nil
         }
     }
@@ -571,6 +594,10 @@ final class RGPluginJSRuntime {
             guard self.grants.contains(permission) else { reject(RGPluginRuntimeError.permission(permission.rawValue)); return }
         } else if operation != "ui.reloadSettings" {
             reject(RGPluginRuntimeError.unavailable)
+            return
+        }
+        if (operation == "telegram.sendFile" || operation == "telegram.sendMedia" || operation == "ui.pickFile"), !self.grants.contains(.files) {
+            reject(RGPluginRuntimeError.permission("files"))
             return
         }
         let limit = operation == "fetch" ? 2 * 1024 * 1024 : Self.payloadLimit
@@ -596,10 +623,50 @@ final class RGPluginJSRuntime {
     }
 
     private func access(_ operation: String, _ key: String, _ serialized: String) -> String? {
-        guard self.isActive, key.utf8.count <= (operation == "format.parseMarkdown" ? 16_384 : 128), serialized.utf8.count <= Self.payloadLimit else { return nil }
+        let isFiles = operation.hasPrefix("files.")
+        let keyLimit = isFiles ? 512 : (operation == "format.parseMarkdown" ? 16_384 : 128)
+        let payloadLimit = isFiles ? 4 * 1024 * 1024 : Self.payloadLimit
+        guard self.isActive, key.utf8.count <= keyLimit, serialized.utf8.count <= payloadLimit else { return nil }
+        if operation.hasPrefix("secrets."), !self.grants.contains(.secrets) { return nil }
+        if isFiles, !self.grants.contains(.files) { return nil }
         let id = self.record.metadata.id
+        let files = isFiles ? RGPluginFileStore(paths: self.storage.paths, pluginId: id) : nil
         let value: RGJSONValue
         switch operation {
+        case "files.readText":
+            value = files?.readText(key).map(RGJSONValue.string) ?? .null
+        case "files.writeText":
+            guard let decoded = try? JSONDecoder().decode(RGJSONValue.self, from: Data(serialized.utf8)),
+                  let text = decoded.stringValue else { return nil }
+            value = .bool(files?.writeText(key, text: text) ?? false)
+        case "files.readBase64":
+            value = files?.readBase64(key).map(RGJSONValue.string) ?? .null
+        case "files.writeBase64":
+            guard let decoded = try? JSONDecoder().decode(RGJSONValue.self, from: Data(serialized.utf8)),
+                  let text = decoded.stringValue else { return nil }
+            value = .bool(files?.writeBase64(key, base64: text) ?? false)
+        case "files.list":
+            guard let entries = files?.list(key) else { return nil }
+            value = .array(entries.map { .object($0) })
+        case "files.remove":
+            value = .bool(files?.remove(key) ?? false)
+        case "files.exists":
+            value = .bool(files?.exists(key) ?? false)
+        case "files.mkdir":
+            value = .bool(files?.mkdir(key) ?? false)
+        case "secrets.get":
+            value = RGPluginSecretStore.get(pluginID: id, key: key).map(RGJSONValue.string) ?? .null
+        case "secrets.set":
+            guard let decoded = try? JSONDecoder().decode(RGJSONValue.self, from: Data(serialized.utf8)) else { return nil }
+            let secret: String?
+            switch decoded {
+            case let .string(string): secret = string
+            case .null: secret = nil
+            default: return nil
+            }
+            value = .bool(RGPluginSecretStore.set(pluginID: id, key: key, value: secret))
+        case "secrets.clear":
+            value = .bool(RGPluginSecretStore.clear(pluginID: id))
         case "settings.get": value = self.storage.getSetting(pluginId: id, key: key) ?? .null
         case "settings.all": value = .object(self.storage.allSettings(pluginId: id))
         case "storage.get": value = self.storage.getStorageValue(pluginId: id, key: key) ?? .null
@@ -614,6 +681,9 @@ final class RGPluginJSRuntime {
             else { value = .bool(self.storage.setStorageValue(pluginId: id, key: key, value: decoded)) }
             if case .bool(true) = value { self.notifyStateChange() }
         case "format.parseMarkdown": value = self.host?.parseMarkdown(key) ?? .null
+        case "utils.language": value = .string(self.host?.languageCode() ?? "en")
+        case "accounts.selected": value = .number(0)
+        case "accounts.list": value = .array([.number(0)])
         default: return nil
         }
         guard let data = try? JSONEncoder().encode(value) else { return nil }

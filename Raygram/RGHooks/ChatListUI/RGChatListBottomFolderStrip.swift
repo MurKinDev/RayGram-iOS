@@ -19,21 +19,21 @@ import HeaderPanelContainerComponent
 import HorizontalTabsComponent
 import ChatListTitleView
 
-final class RGChatListBottomFolderStrip {
+public final class RGChatListBottomFolderStrip {
     /// Gap between the strip and the tab bar; the same again under the list's last row.
     private static let spacing: CGFloat = 8.0
 
     private var host: ComponentView<Empty>?
     /// Height the list leaves free at its bottom for the strip; 0 while the strip is not shown.
-    private(set) var reservedHeight: CGFloat = 0.0
+    public private(set) var reservedHeight: CGFloat = 0.0
 
-    init() {
+    public init() {
     }
 
     /// The tabs for the header. With «Папки внизу» on they go to the strip (laid out here, in
     /// `parentView` above `aboveView`) and the header gets nil. `isHidden`: search or an inline
     /// forum covers the list — the strip fades out, the tabs still stay out of the header.
-    func takeTabs(_ tabs: AnyComponent<Empty>?, context: AccountContext, layout: ContainerViewLayout, theme: PresentationTheme, parentView: UIView, aboveView: UIView, isHidden: Bool, transition: ComponentTransition) -> AnyComponent<Empty>? {
+    public func takeTabs(_ tabs: AnyComponent<Empty>?, context: AccountContext, layout: ContainerViewLayout, theme: PresentationTheme, parentView: UIView, aboveView: UIView, isHidden: Bool, transition: ComponentTransition) -> AnyComponent<Empty>? {
         let strip = rgChatListFolderStrip(context: context)
         if !strip.atBottom {
             self.remove(transition: transition)
@@ -103,7 +103,7 @@ final class RGChatListBottomFolderStrip {
         }
     }
 
-    private var tabsView: HorizontalTabsComponent.View? {
+    public var tabsView: HorizontalTabsComponent.View? {
         guard let containerView = self.host?.view as? HeaderPanelContainerComponent.View else {
             return nil
         }

@@ -48,7 +48,8 @@ private struct RGMaskCatalogFile: Codable {
 final class RGMaskCatalog {
     static let shared = RGMaskCatalog()
 
-    static let catalogURL = URL(string: "https://raypixel.win/masks/catalog.json")!
+    // Local masks work without a catalog. Remote masks require both a URL and pinned keys.
+    static let catalogURL: URL? = nil
     /// P-256 public keys of the catalog signature (64-byte x‖y, X9.63 or DER). Provided by the
     /// owner of the server; while the list is empty the catalog is not fetched at all — unsigned
     /// data is never used (see the W3-2 report).
@@ -80,7 +81,7 @@ final class RGMaskCatalog {
     }
 
     static var isAvailable: Bool {
-        return !RGMaskCatalog.signingKeys.isEmpty
+        return RGMaskCatalog.catalogURL != nil && !RGMaskCatalog.signingKeys.isEmpty
     }
 
     // MARK: Entries
@@ -124,8 +125,7 @@ final class RGMaskCatalog {
 
     /// Fetches the catalog when it is older than 6 h (or `force`). Masks must be in use.
     func refreshIfNeeded(force: Bool = false) {
-        guard RGMaskCatalog.isAvailable else {
-            RGLog.info("masks", "catalog: no signing key configured, not fetched")
+        guard RGMaskCatalog.isAvailable, let catalogURL = RGMaskCatalog.catalogURL else {
             return
         }
         let fetchedAt = RGMaskSettings.catalogFetchedAt.value
@@ -140,7 +140,7 @@ final class RGMaskCatalog {
             }
             self.isRefreshing = true
             let etag = RGMaskSettings.catalogETag.value
-            let request = RGNetworkRequest(url: RGMaskCatalog.catalogURL, etag: etag.isEmpty || self.entriesValue.isEmpty ? nil : etag, signingKeys: RGMaskCatalog.signingKeys, maxBytes: 2 * 1024 * 1024)
+            let request = RGNetworkRequest(url: catalogURL, etag: etag.isEmpty || self.entriesValue.isEmpty ? nil : etag, signingKeys: RGMaskCatalog.signingKeys, maxBytes: 2 * 1024 * 1024)
             self.refreshDisposable.set((RGNetwork.shared.fetch(request) |> deliverOn(self.queue)).start(next: { [weak self] response in
                 guard let self else {
                     return
@@ -272,7 +272,7 @@ final class RGMaskCatalog {
 
     /// Only https URLs on the catalog's own host.
     private func trustedURL(_ string: String) -> URL? {
-        guard let url = URL(string: string), url.scheme?.lowercased() == "https", url.host?.lowercased() == RGMaskCatalog.catalogURL.host?.lowercased() else {
+        guard let host = RGMaskCatalog.catalogURL?.host, let url = URL(string: string), url.scheme?.lowercased() == "https", url.host?.lowercased() == host.lowercased() else {
             return nil
         }
         return url

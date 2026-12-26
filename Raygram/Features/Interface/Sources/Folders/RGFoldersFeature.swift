@@ -36,13 +36,13 @@ enum RGFoldersFeature {
         // Switching it rebuilds the tabs at once (a hidden selected «Все чаты» moves to the first
         // shown tab), not at the next change of the folders' counters.
         RGChatListHooks.filterTabsChanges.register({ _ in
-            return InterfaceSettings.hideAllChats.signal
-            |> map { _ -> Void in
+            return combineLatest(InterfaceSettings.hideAllChats.signal, InterfaceSettings.foldersAtBottom.signal)
+            |> map { _, _ -> Void in
                 return Void()
             }
         })
 
-        // SG-A5/A7/A8 and the strip height (applied in ChatListControllerNode, see requests R3).
+        // The position signal can arrive before the next style snapshot is published.
         RGChatListStyleHooks.folderStrip.register({ context in
             let snapshot = InterfaceSnapshots.shared.current
             var title: String?
@@ -54,7 +54,7 @@ enum RGFoldersFeature {
             default:
                 title = nil
             }
-            let strip = RGChatListFolderStrip(allChatsTitle: title, compactTabs: snapshot.compactFolderTabs, heightOffset: snapshot.folderBarHeightOffset, atBottom: snapshot.foldersAtBottom)
+            let strip = RGChatListFolderStrip(allChatsTitle: title, compactTabs: snapshot.compactFolderTabs, heightOffset: snapshot.folderBarHeightOffset, atBottom: InterfaceSettings.foldersAtBottom.value)
             return strip == .upstream ? nil : strip
         })
 

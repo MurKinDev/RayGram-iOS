@@ -198,6 +198,20 @@ private final class PendingSwitchToChatLocation {
     }
 }
 
+extension ChatControllerImpl: RGChatHeaderHost {
+    public func rgPanelsBottom(in view: UIView) -> CGFloat? {
+        guard self.isNodeLoaded, let panels = self.chatDisplayNode.headerPanelsView?.view,
+              !panels.isHidden, panels.alpha > 0, !panels.bounds.isEmpty,
+              let window = view.window, panels.window === window else { return nil }
+        return panels.convert(panels.bounds, to: view).maxY
+    }
+
+    public func rgUpdateHeaderOverlay(_ panel: UIView, visible: Bool, transition: ContainedViewLayoutTransition) -> Bool {
+        guard self.isNodeLoaded else { return false }
+        return self.chatDisplayNode.rgUpdateHeaderOverlay(panel, visible: visible, transition: transition)
+    }
+}
+
 class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     let context: AccountContext
     private(set) var chatLocation: ChatLocation
@@ -310,7 +324,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     
     private var floatingTopicsPanelContainer: ChatControllerTitlePanelNodeContainer
     private var floatingTopicsPanel: (view: ComponentView<ChatSidePanelEnvironment>, component: ChatFloatingTopicsPanel)?
-    private var headerPanelsView: ComponentView<Empty>?
+    fileprivate var headerPanelsView: ComponentView<Empty>?
+    private weak var rgHeaderOverlay: UIView?
+    private var rgHeaderFrame: CGRect?
+    private var rgTopEdgeLayout: (width: CGFloat, inset: CGFloat, alpha: CGFloat, wallpaper: CGSize)?
     private var footerPanelsView: ComponentView<Empty>?
     
     private var topBackgroundEdgeEffectNode: WallpaperEdgeEffectNode?
@@ -3122,20 +3139,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 topBackgroundEdgeEffectNode.view.removeFromSuperview()
             }
         }
-        if let topBackgroundEdgeEffectNode {
-            let topExtent: CGFloat = 34.0
-            var blurFrame = CGRect(origin: CGPoint(), size: CGSize(width: layout.size.width, height: max(100.0, listInsets.bottom + topExtent)))
-            blurFrame.origin.y = listInsets.bottom + topExtent - blurFrame.height
-            transition.updateFrame(node: topBackgroundEdgeEffectNode, frame: blurFrame)
-            topBackgroundEdgeEffectNode.update(
-                rect: blurFrame,
-                edge: WallpaperEdgeEffectEdge(edge: .top, size: 80.0),
-                alpha: edgeEffectAlpha,
-                blur: true,
-                containerSize: wallpaperBounds.size,
-                transition: transition
-            )
-        }
+        self.rgTopEdgeLayout = topBackgroundEdgeEffectNode == nil ? nil : (layout.size.width, listInsets.bottom, edgeEffectAlpha, wallpaperBounds.size)
+        self.rgLayoutTopEdge(transition: transition)
         
         self.updateHistoryScrollLock()
         
@@ -3203,6 +3208,11 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             }
             headerPanelsTransition.setFrame(view: headerPanelsComponentView, frame: headerPanelsFrame)
             sidePanelTopInset += headerPanelsSize.height + 2.0
+        }
+        let rgHeaderFrame = self.headerPanelsView?.view?.frame
+        if self.rgHeaderFrame != rgHeaderFrame {
+            self.rgHeaderFrame = rgHeaderFrame
+            self.rgHeaderOverlay?.superview?.setNeedsLayout()
         }
         
         if let footerPanelsComponentView = self.footerPanelsView?.view, let footerPanelsSize {
@@ -6493,6 +6503,32 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             return true
         }
         return false
+    }
+
+    // RAY: extend the same wallpaper fade as the pinned header, without
+    // changing history insets or re-running a list transaction for every line.
+    fileprivate func rgUpdateHeaderOverlay(_ panel: UIView, visible: Bool, transition: ContainedViewLayoutTransition) -> Bool {
+        guard visible || self.rgHeaderOverlay === panel else { return false }
+        self.rgHeaderOverlay = visible ? panel : nil
+        self.rgLayoutTopEdge(transition: transition)
+        return self.rgTopEdgeLayout != nil && panel.window != nil && self.topBackgroundEdgeEffectNode?.view.window === panel.window
+    }
+
+    private func rgLayoutTopEdge(transition: ContainedViewLayoutTransition) {
+        guard let node = self.topBackgroundEdgeEffectNode, let layout = self.rgTopEdgeLayout else { return }
+        var inset = layout.inset
+        if let panel = self.rgHeaderOverlay, let parent = panel.superview, let container = node.view.superview,
+           let window = parent.window, container.window === window {
+            // Use the layout target even while the panel is scaling in.
+            let bottom = CGPoint(x: panel.center.x, y: panel.center.y + panel.bounds.height * 0.5)
+            inset = max(inset, min(layout.wallpaper.height, parent.convert(bottom, to: container).y))
+        }
+        let end = inset + 34.0
+        let height = max(100.0, end)
+        let frame = CGRect(x: 0.0, y: end - height, width: layout.width, height: height)
+        transition.updateFrame(node: node, frame: frame, beginWithCurrentState: true)
+        node.update(rect: frame, edge: WallpaperEdgeEffectEdge(edge: .top, size: 80.0), alpha: layout.alpha,
+                    blur: true, containerSize: layout.wallpaper, transition: transition)
     }
 
     // `subject` is the history node's own initial subject (e.g. `.message` opens the history at that message

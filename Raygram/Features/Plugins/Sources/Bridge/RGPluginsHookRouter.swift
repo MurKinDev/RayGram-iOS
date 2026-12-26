@@ -49,6 +49,7 @@ enum RGPluginsHookRouter {
         case messages([MessageId], [UInt32])
         case peer(PeerId)
         case compose(PeerId, Int)
+        case system(RGPluginMenuLocation)
     }
 
     private static let decorations = Atomic(value: [DecorationKey: CacheEntry<[DecorationPatch]>]())
@@ -84,13 +85,27 @@ enum RGPluginsHookRouter {
         RGLifecycleHooks.applicationDidBecomeActive.register { manager.appEvent(.active) }
         RGLifecycleHooks.applicationWillResignActive.register { manager.appEvent(.resignActive) }
         RGLifecycleHooks.applicationDidEnterBackground.register { manager.appEvent(.background) }
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main) { _ in
+            manager.screenshot()
+        }
         RGLifecycleHooks.openURL.register { url, context, _ in
             if url.isFileURL && RGPluginFileFormats.isAutoDetectedChatFileName(url.lastPathComponent) {
                 rgPresentPluginFile(url: url, fileName: url.lastPathComponent, context: context, presenter: nil)
                 return true
             }
             if let scheme = url.scheme?.lowercased(), (scheme == "raygram" || scheme == "rg"), url.host?.lowercased() == "plugins" {
-                rgOpenPlugins(context: context)
+                var pluginID: String?
+                if let components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                    if let queryID = components.queryItems?.first(where: { $0.name == "id" })?.value {
+                        pluginID = queryID
+                    } else {
+                        let pathID = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                        if !pathID.isEmpty {
+                            pluginID = pathID
+                        }
+                    }
+                }
+                rgOpenPlugins(context: context, pluginID: pluginID)
                 return true
             }
             return false
@@ -179,6 +194,7 @@ enum RGPluginsHookRouter {
             return Self.menuItems(.messageContextMenu, routes: current, anchor: anchor) { grants in
                 var payload = Self.menuMessage(first, includeContent: grants.contains(.messages))
                 payload["messages"] = .array(messages.map { .object(Self.menuMessage($0, includeContent: grants.contains(.messages))) })
+                payload["dialogId"] = Self.dialogValue(first.id.peerId)
                 return payload
             }.map { descriptor, item in
                 let position: RGMessageMenuEntry.Position
@@ -196,7 +212,7 @@ enum RGPluginsHookRouter {
             guard !request.isSettings, current.context == ObjectIdentifier(request.context), Self.isOrdinaryPeer(peerId),
                   request.sourceChatPeerId.map(Self.isOrdinaryPeer) ?? true else { return [] }
             return Self.menuItems(.chatActionMenu, routes: current, anchor: .peer(peerId)) { _ in
-                ["peerId": Self.peerValue(peerId)]
+                ["peerId": Self.peerValue(peerId), "dialogId": Self.dialogValue(peerId)]
             }.map { $0.1 }
         }
         RGChatScreenHooks.sendMenuItems.register { request in
@@ -204,10 +220,46 @@ enum RGPluginsHookRouter {
             guard current.context == ObjectIdentifier(request.context), Self.isOrdinaryPeer(request.peerId), !request.isCopyProtected else { return [] }
             let text = Self.boundedText(request.inputText.string, max: 4096)
             return Self.menuItems(.sendMenu, routes: current, anchor: .compose(request.peerId, text.hashValue), dismiss: request.dismiss) { grants in
-                var payload: Payload = ["peerId": Self.peerValue(request.peerId)]
+                var payload: Payload = ["peerId": Self.peerValue(request.peerId), "dialogId": Self.dialogValue(request.peerId)]
                 if grants.contains(.composer) { payload["text"] = .string(text) }
                 return payload
             }.map { $0.1 }
+        }
+    }
+
+    static func systemMenuEntries(context: AccountContext, locations: [RGPluginMenuLocation]) -> [(pluginId: String, descriptor: RGPluginMenuItemDescriptor)] {
+        let current = RGPluginsManager.shared.routingSnapshot()
+        guard current.context == ObjectIdentifier(context) else { return [] }
+        var result: [(String, RGPluginMenuItemDescriptor)] = []
+        for entry in current.entries where entry.grants.contains(.menus) && entry.runtime.isActive {
+            for descriptor in entry.runtime.snapshot.menuItems where locations.contains(descriptor.location) {
+                result.append((descriptor.pluginId, descriptor))
+            }
+        }
+        result.sort { lhs, rhs in
+            if lhs.1.priority != rhs.1.priority { return lhs.1.priority > rhs.1.priority }
+            if lhs.0 != rhs.0 { return lhs.0 < rhs.0 }
+            return lhs.1.itemId < rhs.1.itemId
+        }
+        return Array(result.prefix(32))
+    }
+
+    static func invokeSystemMenu(context: AccountContext, pluginId: String, itemId: String) {
+        let current = RGPluginsManager.shared.routingSnapshot()
+        guard current.context == ObjectIdentifier(context),
+              let route = current.entries.first(where: { $0.runtime.isActive && $0.runtime.record.metadata.id == pluginId }),
+              let descriptor = route.runtime.snapshot.menuItems.first(where: { $0.itemId == itemId }) else { return }
+        let payload: Payload = [:]
+        let invoke = {
+            guard RGPluginsManager.shared.routingSnapshot().selection == current.selection, route.runtime.isActive else { return }
+            route.runtime.invokeMenuItem(itemId, payload: payload)
+        }
+        if descriptor.hasCondition {
+            route.runtime.evaluateMenuCondition(itemId, payload: payload) { allowed in
+                if allowed { invoke() }
+            }
+        } else {
+            invoke()
         }
     }
 
@@ -272,6 +324,11 @@ enum RGPluginsHookRouter {
             guard route.runtime.isActive else { run(index + 1, value: value, contributors: contributors); return }
             guard contributors.allSatisfy(\.isActive) else { finish(original, contributors: [], cancel: false); return }
             var payload: Payload = ["text": .string(value.text), "peerId": Self.peerValue(peerId), "entities": Self.entities(value.entities)]
+            if route.runtime.record.metadata.isPython {
+                // exteraGram's text params use Android dialog IDs, not packed Postbox IDs.
+                let rawId = peerId.id._internalGetInt64Value()
+                payload["dialogId"] = .string(String(peerId.namespace == Namespaces.Peer.CloudUser ? rawId : -rawId))
+            }
             if let threadId = request.chatLocation.threadId { payload["threadId"] = .string(String(threadId)) }
             route.runtime.invoke(.willSendText, payload: payload) { response in
                 DispatchQueue.main.async {
@@ -510,6 +567,11 @@ enum RGPluginsHookRouter {
 
     private static func peerValue(_ id: PeerId) -> RGJSONValue { .string(String(id.toInt64())) }
 
+    private static func dialogValue(_ id: PeerId) -> RGJSONValue {
+        let rawId = id.id._internalGetInt64Value()
+        return .string(String(id.namespace == Namespaces.Peer.CloudUser ? rawId : -rawId))
+    }
+
     private static func idPayload(_ id: MessageId) -> Payload {
         ["peerId": Self.peerValue(id.peerId), "namespace": .number(Double(id.namespace)), "id": .number(Double(id.id))]
     }
@@ -528,10 +590,22 @@ enum RGPluginsHookRouter {
         result["timestamp"] = .number(Double(timestamp))
         result["isOutgoing"] = .bool(outgoing)
         result["hasMedia"] = .bool(hasMedia)
+        Self.addCounters(attributes, to: &result)
         if text.utf16.count <= 4096, let attribute = attributes.first(where: { $0 is TextEntitiesMessageAttribute }) as? TextEntitiesMessageAttribute {
             result["entities"] = Self.entities(attribute.entities)
         }
         return result
+    }
+
+    static func addCounters(_ attributes: [MessageAttribute], to result: inout [String: RGJSONValue]) {
+        // A missing Telegram counter is unknown, not zero.
+        for attribute in attributes {
+            if let forwards = attribute as? ForwardCountMessageAttribute {
+                result["forwardCount"] = .number(Double(forwards.count))
+            } else if let views = attribute as? ViewCountMessageAttribute {
+                result["viewCount"] = .number(Double(views.count))
+            }
+        }
     }
 
     private static func boundedText(_ value: String, max: Int) -> String {

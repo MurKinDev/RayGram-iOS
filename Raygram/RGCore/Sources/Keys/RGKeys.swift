@@ -6,7 +6,7 @@ import Foundation
 // `MessageId.rgKey`). `PeerId.toInt64()` is never used as a key.
 
 /// An account, by the raw value of its `AccountRecordId`.
-public struct RGAccountID: Hashable, Comparable, Codable, CustomStringConvertible {
+public struct RGAccountID: Hashable, Comparable, Codable, Sendable, CustomStringConvertible {
     public let rawValue: Int64
 
     public init(rawValue: Int64) {

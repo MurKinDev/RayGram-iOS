@@ -13,7 +13,7 @@ import RGCore
 // W1-3's own rows: «Настройки RayGram» (language, export / import with a diff / reset) and
 // «О приложении» (version, links, license). Data operations are RGCore's (W1-1); this is the UI.
 
-private let rgSourceCodeUrl = "https://github.com/TelegramMessenger/Telegram-iOS"
+private let rgSourceCodeUrl = "https://github.com/MurKinDev/RayGram-iOS"
 private let rgImportMaximumFileSize = 4 * 1024 * 1024
 
 func rgRegisterBuiltInRows() {

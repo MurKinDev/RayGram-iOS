@@ -175,6 +175,57 @@ final class MessageCounterReadsTests: StateSyncTestCase {
         XCTAssertEqual(self.server.requests.count, requestsBefore)
     }
 
+    func testRayMentionReadSurvivesServerCountAndRefillWithoutHidingNextMention() {
+        self.launchIdle()
+        let user = self.seedUserChat(200)
+        let key = self.key(user, .mention)
+        let id = self.messageId(user, 9)
+        self.storeMention(user, 9)
+        self.seedCounter(key, top: 9, count: 1, members: [9])
+        self.fixture.transaction { transaction -> Void in
+            markMentionsSeenInteractively(transaction: transaction, ids: [id])
+            rgKeepMentionRead(transaction: transaction, id: id)
+            XCTAssertNil(transaction.getPendingMessageAction(type: .consumeUnseenPersonalMessage, id: id))
+            writeServerMessageCounter(transaction: transaction, peerId: user, threadId: nil, counterKind: .mention, topMessageId: 9, count: 1, kind: .page)
+        }
+        XCTAssertEqual(self.stats(key)?.count, 0)
+        self.storeMention(user, 9)
+        self.storeMention(user, 12)
+        self.fixture.transaction { transaction -> Void in
+            writeServerMessageCounter(transaction: transaction, peerId: user, threadId: nil, counterKind: .mention, topMessageId: 12, count: 2, kind: .reset)
+            fillMessageCounterPage(transaction: transaction, key: key, range: 1 ... 12, pageIds: [9, 12], count: 2)
+        }
+        XCTAssertEqual(self.stats(key), MessageCounterStats(count: 1, knownMembers: 1, lowest: 12, confirmed: true))
+        self.fixture.transaction { transaction -> Void in
+            markMessageContentAsConsumedRemotely(transaction: transaction, messageId: id, consumeDate: nil)
+            XCTAssertNil(transaction.getPendingMessageAction(type: .rgLocalMentionRead, id: id))
+            writeServerMessageCounter(transaction: transaction, peerId: user, threadId: nil, counterKind: .mention, topMessageId: 12, count: 1, kind: .page)
+        }
+        XCTAssertEqual(self.stats(key)?.lowest, 12)
+    }
+
+    func testRayMentionReadOnlyOffsetsItsOwnTopicAndRetiresOnServerZero() {
+        self.launchIdle()
+        let forum = self.seedForum(800)
+        let id = self.messageId(forum, 9)
+        self.storeMention(forum, 9, threadId: 3)
+        self.fixture.transaction { transaction -> Void in
+            markMentionsSeenInteractively(transaction: transaction, ids: [id])
+            rgKeepMentionRead(transaction: transaction, id: id)
+            for topic: Int64 in [3, 5] {
+                writeServerMessageCounter(transaction: transaction, peerId: forum, threadId: topic, counterKind: .mention, topMessageId: 10, count: 1, kind: .reset)
+            }
+            writeServerMessageCounter(transaction: transaction, peerId: forum, threadId: nil, counterKind: .mention, topMessageId: 10, count: 2, kind: .reset)
+        }
+        XCTAssertEqual(self.stats(self.key(forum, 3, .mention))?.count, 0)
+        XCTAssertEqual(self.stats(self.key(forum, 5, .mention))?.count, 1)
+        XCTAssertEqual(self.stats(self.key(forum, .mention))?.count, 1)
+        self.fixture.transaction { transaction -> Void in
+            writeServerMessageCounter(transaction: transaction, peerId: forum, threadId: 3, counterKind: .mention, topMessageId: 10, count: 0, kind: .page)
+            XCTAssertNil(transaction.getPendingMessageAction(type: .rgLocalMentionRead, id: id))
+        }
+    }
+
     // MARK: - Read-all
 
     /// A read-all zeroes the key, unconfirmed, and queues its operation with the key's version.

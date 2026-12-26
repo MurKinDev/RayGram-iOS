@@ -97,7 +97,7 @@ final class SavedStickerWriteTests: XCTestCase {
         XCTAssertEqual(operationCount, 0)
     }
 
-    func testLimitTrimsOlderStickerButDoesNotRejectWriteAndLegacyAPIStillWrites() throws {
+    func testCloudLimitKeepsOlderStickerAndExtraFavoriteStaysLocal() throws {
         let first = sticker(id: 1)
         let second = sticker(id: 2)
         let _ = try value(postbox.transaction { transaction in
@@ -107,6 +107,47 @@ final class SavedStickerWriteTests: XCTestCase {
         XCTAssertTrue(try value(postbox.transaction { transaction in
             addSavedStickerWithResult(transaction: transaction, file: second, stringRepresentations: [], limit: 1)
         }))
-        XCTAssertEqual(try savedIds(), [2])
+        XCTAssertEqual(try savedIds(), [2, 1])
+        let cloud = try value(postbox.transaction { transaction -> [Int64] in
+            let ids = savedStickerLists(transaction: transaction).cloudIds
+            let entries = transaction.getOrderedListItems(collectionId: Namespaces.OrderedItemList.CloudSavedStickers)
+            replaceCloudSavedStickers(transaction: transaction, requestedIds: ids, items: Array(entries.suffix(1)))
+            return ids
+        })
+        XCTAssertEqual(cloud, [1])
+        XCTAssertEqual(try savedIds(), [2, 1])
+
+        let edits = try value(postbox.transaction { transaction -> [Int64] in
+            removeSavedSticker(transaction: transaction, mediaId: second.fileId)
+            var ids: [Int64] = []
+            transaction.operationLogEnumerateEntries(peerId: PeerId(0), tag: OperationLogTags.SynchronizeSavedStickers) { entry in
+                if let operation = entry.contents as? SynchronizeSavedStickersOperation {
+                    switch operation.content {
+                    case let .add(id, _, _), let .remove(id, _):
+                        ids.append(id)
+                    case .sync:
+                        break
+                    }
+                }
+                return true
+            }
+            return ids
+        })
+        XCTAssertEqual(edits, [1])
+        XCTAssertEqual(try savedIds(), [1])
+    }
+
+    func testLocalFavoritesSurviveRefreshWithoutDuplicatesOrResurrectingRemovedItems() throws {
+        let files = (1 ... 25).map { sticker(id: Int64($0)) }
+        let _ = try value(postbox.transaction { transaction in
+            for file in files {
+                addSavedSticker(transaction: transaction, file: file, stringRepresentations: [], limit: 1)
+            }
+            let ids = savedStickerLists(transaction: transaction).cloudIds
+            removeSavedSticker(transaction: transaction, mediaId: files[1].fileId)
+            addSavedSticker(transaction: transaction, file: files[2], stringRepresentations: [], limit: 1)
+            replaceCloudSavedStickers(transaction: transaction, requestedIds: ids, items: [])
+        })
+        XCTAssertEqual(try savedIds(), [3] + Array((Int64(4) ... 25).reversed()))
     }
 }

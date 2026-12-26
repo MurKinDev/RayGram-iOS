@@ -592,7 +592,7 @@ final class MediaReferenceRevalidationContext {
         return self.genericItem(key: .savedStickers, background: background, request: { next, error in
             let loadSavedStickers: Signal<[TelegramMediaFile.Accessor], NoError> = postbox.transaction { transaction -> [TelegramMediaFile.Accessor] in
                 return transaction.getOrderedListItems(collectionId: Namespaces.OrderedItemList.CloudSavedStickers).compactMap({ item -> TelegramMediaFile.Accessor? in
-                    if let contents = item.contents.get(SavedStickerItem.self) {
+                    if let contents = item.contents.get(SavedStickerItem.self), !contents.isLocalOnly {
                         let file = contents.file
                         return file
                     }
@@ -988,6 +988,11 @@ func revalidateMediaResourceReference(accountPeerId: PeerId, postbox: Postbox, n
                                     return .single(RevalidatedMediaResource(updatedResource: updatedResource, updatedReference: nil))
                                 }
                             }
+                        }
+                        // RAY: a local favorite has no fresh file reference in getFavedStickers.
+                        if let file = media as? TelegramMediaFile, case let .stickerPack(pack, _) = stickerPackFileReference(file) {
+                            let packInfo = TelegramCloudMediaResourceFetchInfo(reference: .media(media: .stickerPack(stickerPack: pack, media: file), resource: resource), preferBackgroundReferenceRevalidation: info.preferBackgroundReferenceRevalidation, continueInBackground: info.continueInBackground)
+                            return revalidateMediaResourceReference(accountPeerId: accountPeerId, postbox: postbox, network: network, revalidationContext: revalidationContext, info: packInfo, resource: resource)
                         }
                         return .fail(.generic)
                     }

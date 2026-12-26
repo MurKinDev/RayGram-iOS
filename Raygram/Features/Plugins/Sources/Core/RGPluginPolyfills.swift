@@ -63,6 +63,22 @@ enum RGPluginPolyfills {
                     remove: function(key) { return sync("settings.set", key, null) === true; },
                     all: function() { return sync("settings.all") || {}; }
                 },
+                files: {
+                    readText: function(path, fallback) { var value = sync("files.readText", path); return value == null ? fallback : value; },
+                    writeText: function(path, text) { return sync("files.writeText", path, String(text)) === true; },
+                    readBase64: function(path) { return sync("files.readBase64", path); },
+                    writeBase64: function(path, data) { return sync("files.writeBase64", path, String(data)) === true; },
+                    list: function(path) { return sync("files.list", path); },
+                    remove: function(path) { return sync("files.remove", path) === true; },
+                    exists: function(path) { return sync("files.exists", path) === true; },
+                    mkdir: function(path) { return sync("files.mkdir", path) === true; }
+                },
+                secrets: {
+                    get: function(key, fallback) { var value = sync("secrets.get", key); return value == null ? fallback : value; },
+                    set: function(key, value) { return sync("secrets.set", key, value) === true; },
+                    remove: function(key) { return sync("secrets.set", key, null) === true; },
+                    clear: function() { return sync("secrets.clear") === true; }
+                },
                 storage: {
                     get: function(key, fallback) { var value = sync("storage.get", key); return value == null ? fallback : value; },
                     set: function(key, value) { return sync("storage.set", key, value) === true; },
@@ -83,6 +99,11 @@ enum RGPluginPolyfills {
                     copyToClipboard: async("ui.copyToClipboard"),
                     openURL: async("ui.openURL"),
                     openChat: async("ui.openChat"),
+                    __presentForm: native("ui.presentForm"),
+                    __pickFile: native("ui.pickFile"),
+                    __pickPeer: native("ui.pickPeer"),
+                    __notify: native("ui.notify"),
+                    __openProfile: native("ui.openProfile"),
                     replaceComposerText: async("ui.replaceComposerText"),
                     redrawMessage: async("ui.redrawMessage"),
                     redrawAllMessages: async("ui.redrawAllMessages"),
@@ -93,12 +114,26 @@ enum RGPluginPolyfills {
                     __getPeer: native("telegram.getPeer"),
                     __resolveUsername: native("telegram.resolveUsername"),
                     __getMessage: native("telegram.getMessage"),
+                    __searchMessages: native("telegram.searchMessages"),
                     __sendMessage: native("telegram.sendMessage"),
+                    __sendFile: native("telegram.sendFile"),
+                    __sendMedia: native("telegram.sendMedia"),
+                    __forwardMessages: native("telegram.forwardMessages"),
                     __editMessage: native("telegram.editMessage"),
                     __deleteMessages: native("telegram.deleteMessages"),
+                    __pinMessage: native("telegram.pinMessage"),
+                    __archiveChat: native("telegram.archiveChat"),
+                    __setMuted: native("telegram.setMuted"),
+                    __markChatRead: native("telegram.markChatRead"),
+                    __markAllChatsRead: native("telegram.markAllChatsRead"),
                     __exportMessageLink: native("telegram.exportMessageLink")
                 },
-                format: { parseMarkdown: function(text) { return sync("format.parseMarkdown", text); } }
+                accounts: {
+                    selected: function() { var value = sync("accounts.selected"); return value == null ? 0 : value; },
+                    list: function() { return sync("accounts.list") || [0]; }
+                },
+                format: { parseMarkdown: function(text) { return sync("format.parseMarkdown", text); } },
+                __language: function() { var value = sync("utils.language"); return typeof value === "string" ? value : "en"; }
             };
             function timer(repeating) {
                 return function(callback, delay) {
@@ -436,15 +471,47 @@ enum RGPluginPolyfills {
         };
         rg.ui.prompt = promisify(rg.ui.__prompt);
         rg.ui.actionSheet = promisify(rg.ui.__actionSheet);
+        rg.ui.presentForm = promisify(rg.ui.__presentForm);
+        rg.ui.pickFile = promisify(rg.ui.__pickFile);
+        rg.ui.pickPeer = promisify(rg.ui.__pickPeer);
+        rg.ui.notify = promisify(rg.ui.__notify);
 
         rg.telegram.getSelf = promisify(rg.telegram.__getSelf);
         rg.telegram.getPeer = promisify(rg.telegram.__getPeer);
         rg.telegram.resolveUsername = promisify(rg.telegram.__resolveUsername);
         rg.telegram.getMessage = promisify(rg.telegram.__getMessage);
+        rg.telegram.searchMessages = promisify(rg.telegram.__searchMessages);
         rg.telegram.sendMessage = promisify(rg.telegram.__sendMessage);
+        rg.telegram.sendFile = promisify(rg.telegram.__sendFile);
+        rg.telegram.sendMedia = promisify(rg.telegram.__sendMedia);
+        rg.telegram.forwardMessages = promisify(rg.telegram.__forwardMessages);
         rg.telegram.editMessage = promisify(rg.telegram.__editMessage);
         rg.telegram.deleteMessages = promisify(rg.telegram.__deleteMessages);
+        rg.telegram.pinMessage = promisify(rg.telegram.__pinMessage);
+        rg.telegram.archiveChat = promisify(rg.telegram.__archiveChat);
+        rg.telegram.setMuted = promisify(rg.telegram.__setMuted);
+        rg.telegram.markChatRead = promisify(rg.telegram.__markChatRead);
+        rg.telegram.markAllChatsRead = promisify(rg.telegram.__markAllChatsRead);
         rg.telegram.exportMessageLink = promisify(rg.telegram.__exportMessageLink);
+
+        function withMediaType(type, method) {
+            return function(peerId, relativePath, options) {
+                var merged = {};
+                if (options && typeof options === "object") {
+                    var keys = Object.keys(options);
+                    for (var i = 0; i < keys.length; i++) merged[keys[i]] = options[keys[i]];
+                }
+                merged.mediaType = type;
+                return rg.telegram[method](peerId, relativePath, merged);
+            };
+        }
+        rg.telegram.sendPhoto = withMediaType("photo", "sendMedia");
+        rg.telegram.sendVideo = withMediaType("video", "sendMedia");
+        rg.telegram.sendAudio = withMediaType("audio", "sendMedia");
+        rg.telegram.sendVoice = withMediaType("voice", "sendMedia");
+        rg.telegram.sendDocument = withMediaType("document", "sendMedia");
+
+        rg.ui.openProfile = promisify(rg.ui.__openProfile);
 
         rg.utils = {
             sleep: function(ms) {
@@ -454,7 +521,39 @@ enum RGPluginPolyfills {
             },
             uuid: function() {
                 return rg.__nativeUUID();
+            },
+            language: function() {
+                return rg.__language();
+            },
+            toJSON: function(value) {
+                return JSON.stringify(value === undefined ? null : value);
+            },
+            spawn: function(task) {
+                try {
+                    var value = (typeof task === "function") ? task() : task;
+                    if (value && typeof value.then === "function") {
+                        value.catch(function(error) {
+                            try { rg.__nativeLog("error", "Background task: " + String(error)); } catch (_) {}
+                        });
+                    }
+                    return true;
+                } catch (error) {
+                    try { rg.__nativeLog("error", "Background task: " + String(error)); } catch (_) {}
+                    return false;
+                }
             }
+        };
+
+        rg.__background = function(value) {
+            try {
+                Promise.resolve(value).catch(function(error) {
+                    try {
+                        if (rg.__nativeLog) {
+                            rg.__nativeLog("error", "Background task: " + String(error));
+                        }
+                    } catch (_) {}
+                });
+            } catch (_) {}
         };
 
         // Resolve the active plugin instance after evaluating the user's script

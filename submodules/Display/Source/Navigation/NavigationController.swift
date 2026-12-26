@@ -571,6 +571,13 @@ open class NavigationController: UINavigationController, ContainableController, 
         }
         
         var overlayContainerLayout = layout
+
+        // The overlay follows the live keyboard. Only the content behind it keeps the
+        // previous inset, and never reuse a portrait keyboard height after rotation.
+        if let background = self.overlayContainers.first(where: { $0.backgroundInput != nil })?.backgroundInput {
+            layout.inputHeight = background.size == layout.size ? background.height : nil
+            layout.inputHeightIsInteractivellyChanging = false
+        }
         
         var updatedSize = layout.size
         var updatedIntrinsicInsets = layout.intrinsicInsets
@@ -1932,6 +1939,9 @@ open class NavigationController: UINavigationController, ContainableController, 
         if inGlobal {
             self.globalOverlayContainers.append(container)
         } else {
+            if controller.preservesBackgroundInputHeight, let layout = self.validLayout {
+                container.backgroundInput = (layout.size, layout.inputHeight)
+            }
             self.overlayContainers.append(container)
             self._overlayControllersPromise.set(self.overlayContainers.map({ $0.controller }))
         }

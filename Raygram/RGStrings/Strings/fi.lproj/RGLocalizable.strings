@@ -218,8 +218,6 @@
 "PayWall.RestorePurchases" = "Palauta ostot";
 "PayWall.Terms" = "Käyttöehdot";
 "PayWall.Privacy" = "Tietosuojakäytäntö";
-"PayWall.TermsURL" = "https://raygram.app/ehtosuhteet";
-"PayWall.PrivacyURL" = "https://raygram.app/tietosuoja";
 "PayWall.Notice.Markdown" = "Tilatessasi RayGram Prota hyväksyt [RayGramin käyttöehdot](%1$@) ja [tietosuojakäytännön](%2$@).";
 "PayWall.Notice.Raw" = "Tilatessasi RayGram Prota hyväksyt RayGramin käyttöehdot ja tietosuojakäytännön.";
 

@@ -1,0 +1,70 @@
+# @language python
+# @permissions menus, messages, delete, ui
+from raygram import BasePlugin, rg
+import json
+
+__id__ = "org.example.port.msgsdeleter"
+__name__ = "Own Messages Deleter"
+__version__ = "1.0.0"
+__author__ = "@bleizix"
+__description__ = "Deletes all your own messages in the selected chat or group, in chunks of up to 100. iOS port: Telegram search (up to 1000 own messages per run) and deleteMessages with user confirmation; original Android controllers/TLRPC are not used."
+
+
+class OwnMessagesDeleter(BasePlugin):
+    def on_plugin_load(self):
+        ru = str(rg.utils.language()).lower().startswith("ru")
+        self._ru = ru
+        rg.menu.add({
+            "id": "delete-own-messages",
+            "location": "chatActionMenu",
+            "position": "top",
+            "text": "Удал. свои соо." if ru else "Delete own msgs",
+            "icon": "trash",
+            "priority": 5,
+        }, self.delete_own_messages)
+
+    async def delete_own_messages(self, context):
+        ru = bool(getattr(self, "_ru", False))
+        if not isinstance(context, dict):
+            context = {}
+        peer = context.get("peerId") or context.get("dialogId")
+        if not peer:
+            await rg.ui.bulletin("Нет выбранного чата" if ru else "No active chat")
+            return
+        confirmed = await rg.ui.confirm({
+            "title": "Удалить сообщения?" if ru else "Delete messages?",
+            "message": "Удалить абсолютно все свои сообщения? Это действие невозможно отменить" if ru else "Do you really want to delete all your messages? This action cannot be undone.",
+            "confirmText": "Да" if ru else "Yes",
+            "cancelText": "Нет" if ru else "No",
+            "destructive": True,
+        })
+        if not confirmed:
+            return
+        try:
+            raw = await rg.telegram.searchMessages(str(peer), {"fromSelf": True, "limit": 100, "all": True})
+            messages = json.loads(rg.utils.toJSON(raw))
+            ids = []
+            for message in messages or []:
+                if isinstance(message, dict) and message.get("id") is not None:
+                    ids.append(int(message["id"]))
+            if not ids:
+                await rg.ui.bulletin("Нет ваших сообщений." if ru else "No messages from you.")
+                return
+            deleted = 0
+            index = 0
+            while index < len(ids):
+                chunk = ids[index:index + 100]
+                ok = await rg.telegram.deleteMessages(str(peer), chunk, True)
+                if not ok:
+                    break
+                deleted += len(chunk)
+                index += 100
+            if ru:
+                await rg.ui.bulletin(f"Успешно удалено сообщений: {deleted}.")
+            else:
+                await rg.ui.bulletin(f"Successfully deleted {deleted} messages.")
+        except Exception as error:
+            await rg.ui.alert({
+                "title": "Own Messages Deleter",
+                "message": str(error),
+            })

@@ -6,6 +6,7 @@ import MergeLists
 import AccountContext
 
 public enum ChatListNodeEntryId: Hashable {
+    case rayAssistant
     case Header
     case SideListAllThreads
     case Hole(Int64)
@@ -440,6 +441,7 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
         }
     }
     
+    case rayAssistant(String, ChatListPresentationData)
     case HeaderEntry
     case PeerEntry(PeerEntryData)
     case HoleEntry(EngineMessage.Index, theme: PresentationTheme)
@@ -453,7 +455,7 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
     
     public var sortIndex: ChatListNodeEntrySortIndex {
         switch self {
-        case .HeaderEntry:
+        case .rayAssistant, .HeaderEntry:
             return .index(.chatList(.absoluteUpperBound))
         case let .PeerEntry(peerEntry):
             return .index(peerEntry.index)
@@ -478,6 +480,8 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
     
     public var stableId: ChatListNodeEntryId {
         switch self {
+        case .rayAssistant:
+            return .rayAssistant
         case .HeaderEntry:
             return .Header
         case let .PeerEntry(peerEntry):
@@ -515,6 +519,9 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
     
     public static func ==(lhs: ChatListNodeEntry, rhs: ChatListNodeEntry) -> Bool {
         switch lhs {
+            case let .rayAssistant(status, data):
+                guard case let .rayAssistant(other, otherData) = rhs else { return false }
+                return status == other && data === otherData
             case .HeaderEntry:
                 if case .HeaderEntry = rhs {
                     return true

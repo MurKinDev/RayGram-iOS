@@ -6098,6 +6098,16 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
         
         self.chatTitleView = ChatNavigationBarTitleView(frame: CGRect())
+        if let title = self.chatTitleView {
+            for install in RGChatScreenHooks.titlePull.handlers {
+                install(self.context, title, self, { [weak self, weak title] in
+                    guard let self, let title, self.navigationItem.titleView === title,
+                          !self.presentationInterfaceState.isNotAccessible else { return nil }
+                    if case .standard(.previewing) = self.mode { return nil }
+                    return (self.chatLocation, title.glassPillFrame)
+                })
+            }
+        }
         
         self.navigationItem.titleView = self.chatTitleView
         self.chatTitleView?.longTapAction = { [weak self] in

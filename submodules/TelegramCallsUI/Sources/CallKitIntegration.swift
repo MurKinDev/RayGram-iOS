@@ -182,11 +182,16 @@ class CallKitProviderDelegate: NSObject, CXProviderDelegate {
     private func requestTransaction(_ transaction: CXTransaction, completion: ((Error?) -> Void)? = nil) {
         Logger.shared.log("CallKitIntegration", "requestTransaction \(transaction)")
         self.callController.request(transaction) { error in
-            if let error = error {
-                let nsError = error as NSError
-                Logger.shared.log("CallKitIntegration", "error in requestTransaction \(transaction): \(nsError.domain) \(nsError.code) \(error)")
+            let finish = {
+                if let error = error {
+                    let nsError = error as NSError
+                    Logger.shared.log("CallKitIntegration", "error in requestTransaction \(transaction): \(nsError.domain) \(nsError.code) \(error)")
+                }
+                completion?(error)
             }
-            completion?(error)
+            // CallKit invokes the transaction completion on an arbitrary queue. Its callers update
+            // the provider state and may present an error alert, so finish on the main queue.
+            Queue.mainQueue().async(finish)
         }
     }
     

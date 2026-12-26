@@ -12,11 +12,13 @@ import TelegramCore
 import TelegramPresentationData
 import AccountContext
 import ChatListHeaderComponent
+import ChatListTitleView
 import NavigationBarComponent
 import ChatListFilterTabContainerNode
 import ItemListUI
 import RGCore
 import RGHooks
+import RGSimpleSettings
 
 public struct RGChatListRowContext {
     public let context: AccountContext
@@ -52,6 +54,9 @@ public struct RGChatListHeaderContext {
 }
 
 public enum RGChatListHooks {
+    public static let headerAssistantVisible = RGHookPoint<(AccountContext) -> Signal<Bool, NoError>>("chatList.headerAssistantVisible")
+    public static let assistantStatus = RGHookPoint<(AccountContext) -> Signal<String?, NoError>>("chatList.assistantStatus")
+    public static let openAssistant = RGHookPoint<(AccountContext) -> Void>("chatList.openAssistant")
     /// Policy: the preview text of a row (chat lock hides it, download status replaces it).
     /// First non-nil wins. Layout path, possibly off the main thread: snapshot reads only.
     public static let previewText = RGHookPoint<(RGChatListRowContext) -> NSAttributedString?>("chatList.previewText")
@@ -106,8 +111,10 @@ public enum RGChatListHooks {
     /// chats, media, links, files, music, voice). Called for every found message: answer from memory.
     public static let hidesSearchMessages = RGHookPoint<(AccountContext, EngineMessage) -> Bool>("chatList.hidesSearchMessages")
 
-    /// Transformer of the stories strip's source (hide stories: map to empty subscriptions;
-    /// combine with your setting's signal to apply live).
+    /// Shared by the classic and V2 story strips and their camera buttons.
+    public static let hideStories = RGHookPoint<() -> Signal<Bool, NoError>>("chatList.hideStories")
+
+    /// Additional filters for the stories strip.
     public static let storySubscriptions = RGHookPoint<(Signal<EngineStorySubscriptions, NoError>, AccountContext) -> Signal<EngineStorySubscriptions, NoError>>("chatList.storySubscriptions")
 
     /// Provider (all handlers merged): chats whose rows a feature decorates in place of the preview
@@ -205,15 +212,25 @@ func rgChatListHeaderRightButtons(_ buttons: [NavigationBarComponent.Button], co
 }
 
 
-func rgChatListStorySubscriptions(_ signal: Signal<EngineStorySubscriptions, NoError>, context: AccountContext) -> Signal<EngineStorySubscriptions, NoError> {
-    if RGChatListHooks.storySubscriptions.isEmpty {
-        return signal
+public func rgChatListHideStories() -> Signal<Bool, NoError> {
+    if let provider = RGChatListHooks.hideStories.handlers.first {
+        return provider()
     }
+    return sgSimpleSettingsBoolSignal(.hideStories, defaultValue: false)
+}
+
+public func rgChatListStorySubscriptions(_ signal: Signal<EngineStorySubscriptions, NoError>, context: AccountContext) -> Signal<EngineStorySubscriptions, NoError> {
     var result = signal
     for handler in RGChatListHooks.storySubscriptions.handlers {
         result = handler(result, context)
     }
-    return result
+    return combineLatest(result, rgChatListHideStories())
+    |> map { subscriptions, hidden -> EngineStorySubscriptions in
+        if hidden {
+            return EngineStorySubscriptions(accountItem: nil, items: [], hasMoreToken: nil)
+        }
+        return subscriptions
+    }
 }
 
 func rgChatListHidesLastMessageAuthor(item: ChatListItem) -> Bool {
@@ -296,7 +313,7 @@ func rgChatListFilterTabs(_ entries: [ChatListFilterTabEntry], context: AccountC
 
 /// RAY hook target: the folder items `reloadFilters` builds the tabs from — re-emitted whenever a
 /// `filterTabsChanges` signal does. Without handlers: `signal` unchanged.
-func rgChatListFilterItemsWithTabChanges<T>(_ signal: Signal<T, NoError>, context: AccountContext) -> Signal<T, NoError> {
+public func rgChatListFilterItemsWithTabChanges<T>(_ signal: Signal<T, NoError>, context: AccountContext) -> Signal<T, NoError> {
     if RGChatListHooks.filterTabsChanges.isEmpty {
         return signal
     }
@@ -362,4 +379,125 @@ func rgChatListHidesSearchMessage(_ message: EngineMessage, context: AccountCont
         }
     }
     return false
+}
+
+
+func rgAssistantRow(context: AccountContext, data: ChatListPresentationData, status: String) -> ListViewItem {
+    return RGRayListItem(data: data, status: status) {
+        RGChatListHooks.openAssistant.handlers.first?(context)
+    }
+}
+
+/// A local conversation has no Telegram peer, read state, or server message preview.
+private final class RGRayListItem: ListViewItem {
+    let selectable = true
+    var neighborDescriptor: AnyEquatable { AnyEquatable.noNeighborInfluence }
+    let data: ChatListPresentationData
+    let status: String
+    let openChat: () -> Void
+
+    init(data: ChatListPresentationData, status: String, openChat: @escaping () -> Void) {
+        self.data = data
+        self.status = status
+        self.openChat = openChat
+    }
+
+    func selected(listView: ListView) {
+        listView.clearHighlightAnimated(true)
+        self.openChat()
+    }
+
+    func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
+        Queue.mainQueue().async {
+            let node = RGRayListNode()
+            let layout = node.measure(self, params)
+            node.contentSize = layout.contentSize
+            node.insets = layout.insets
+            completion(node, { (nil, { _ in node.configure(self, params, layout) }) })
+        }
+    }
+
+    func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
+        Queue.mainQueue().async {
+            guard let row = node() as? RGRayListNode else { return }
+            let layout = row.measure(self, params)
+            completion(layout, { _ in row.configure(self, params, layout) })
+        }
+    }
+}
+
+private final class RGRayListNode: ListViewItemNode {
+    private let portrait = UIImageView()
+    private let nameLabel = UILabel()
+    private let summaryLabel = UILabel()
+    private let hairline = UIView()
+    private var rowTheme: PresentationTheme?
+
+    required init() {
+        super.init(layerBacked: false)
+        self.portrait.contentMode = .center
+        self.portrait.tintColor = .white
+        self.view.addSubview(self.portrait)
+        self.view.addSubview(self.nameLabel)
+        self.view.addSubview(self.summaryLabel)
+        self.view.addSubview(self.hairline)
+        self.view.isAccessibilityElement = true
+        self.view.accessibilityTraits = .button
+        self.view.accessibilityIdentifier = "ray.chatList.dialog"
+    }
+
+    override func layoutForParams(_ params: ListViewItemLayoutParams, item: ListViewItem, neighbors: ListViewItemNeighbors) {
+        guard let item = item as? RGRayListItem else { return }
+        let layout = self.measure(item, params)
+        self.contentSize = layout.contentSize
+        self.insets = layout.insets
+        self.configure(item, params, layout)
+    }
+
+    func measure(_ item: RGRayListItem, _ params: ListViewItemLayoutParams) -> ListViewItemNodeLayout {
+        let font = UIFont.systemFont(ofSize: floor(item.data.fontSize.itemListBaseFontSize * 16 / 17), weight: .medium)
+        let line = ceil(font.lineHeight)
+        let style = item.data.rgRowStyle
+        let base = (4 * line - 8) / (SGSimpleSettings.shared.compactChatList ? 1.5 : 1)
+        let height = max(44, floor(base * style.heightScale) + style.previewLinesHeightDelta(lineHeight: line))
+        return ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: height), insets: .zero)
+    }
+
+    func configure(_ item: RGRayListItem, _ params: ListViewItemLayoutParams, _ layout: ListViewItemNodeLayout) {
+        let data = item.data
+        self.rowTheme = data.theme
+        self.backgroundColor = data.theme.chatList.itemBackgroundColor
+        let compact = SGSimpleSettings.shared.compactChatList
+        let divisor = SGCompactMessagePreviewLayout.avatarScaleDivisor(compactChatList: compact, compactMessagePreview: SGCompactMessagePreviewLayout.isEnabled())
+        let height = layout.contentSize.height
+        let diameter = min(height - 4, floor(min(60, floor(data.fontSize.baseDisplaySize * 60 / 17)) / divisor * data.rgRowStyle.avatarScale))
+        let left = params.leftInset + 16
+        self.portrait.frame = CGRect(x: left, y: floor((height - diameter) / 2), width: diameter, height: diameter)
+        self.portrait.layer.cornerRadius = diameter / 2
+        self.portrait.backgroundColor = data.theme.list.itemAccentColor
+        self.portrait.image = UIImage(systemName: "sparkles", withConfiguration: UIImage.SymbolConfiguration(pointSize: floor(diameter * 0.52), weight: .medium))
+        let x = left + diameter + 8
+        let width = max(0, params.width - params.rightInset - x - 16)
+        let size = floor(data.fontSize.itemListBaseFontSize * 16 / 17)
+        self.nameLabel.text = RGAppStrings.Ray.title
+        self.nameLabel.font = .systemFont(ofSize: size, weight: .medium)
+        self.nameLabel.textColor = data.theme.list.itemPrimaryTextColor
+        self.summaryLabel.text = item.status
+        self.summaryLabel.font = .systemFont(ofSize: size - 1)
+        self.summaryLabel.textColor = data.theme.chatList.messageTextColor
+        let titleHeight = ceil(self.nameLabel.font.lineHeight)
+        let summaryHeight = ceil(self.summaryLabel.font.lineHeight)
+        let y = floor((height - titleHeight - summaryHeight - 2) / 2)
+        self.nameLabel.frame = CGRect(x: x, y: y, width: width, height: titleHeight)
+        self.summaryLabel.frame = CGRect(x: x, y: self.nameLabel.frame.maxY + 2, width: width, height: summaryHeight)
+        self.hairline.backgroundColor = data.theme.chatList.itemSeparatorColor
+        self.hairline.frame = CGRect(x: x, y: height - UIScreenPixel, width: max(0, params.width - x), height: UIScreenPixel)
+        self.view.accessibilityLabel = RGAppStrings.Ray.title + ", " + item.status
+    }
+
+    override func setHighlighted(_ highlighted: Bool, at point: CGPoint, animated: Bool) {
+        super.setHighlighted(highlighted, at: point, animated: animated)
+        guard let theme = self.rowTheme else { return }
+        self.backgroundColor = highlighted ? theme.chatList.itemHighlightedBackgroundColor : theme.chatList.itemBackgroundColor
+    }
 }

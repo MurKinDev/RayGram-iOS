@@ -1,0 +1,16 @@
+# @language python
+# @permissions decorations
+from raygram import BasePlugin, Switch
+
+__id__ = "org.example.forwardcount"
+__name__ = "Forward count"
+__version__ = "1.0"
+
+class ForwardCount(BasePlugin):
+    def create_settings(self):
+        return [Switch("visible", "Show forward count", True)]
+
+    def on_message_decoration(self, event):
+        count = event.get("forwardCount")
+        if count is not None and self.get_setting("visible", True):
+            return {"statusPrefix": f"↗ {count} "}

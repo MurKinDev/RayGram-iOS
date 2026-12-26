@@ -30,7 +30,9 @@ private func uniqueOrderedListItems(_ sourceItems: [OrderedItemListEntry]) -> [O
 
 private func managedRecentMedia(postbox: Postbox, network: Network, collectionId: Int32, extractItemId: @escaping (MemoryBuffer) -> Int64?, reverseHashOrder: Bool, forceFetch: Bool, fetch: @escaping (Int64) -> Signal<[OrderedItemListEntry]?, NoError>) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Signal<Void, NoError> in
-        var itemIds = transaction.getOrderedListItemIds(collectionId: collectionId).compactMap(extractItemId)
+        let savedStickers = collectionId == Namespaces.OrderedItemList.CloudSavedStickers
+        let ids = savedStickers ? savedStickerLists(transaction: transaction).cloudIds : transaction.getOrderedListItemIds(collectionId: collectionId).compactMap(extractItemId)
+        var itemIds = ids
         if reverseHashOrder {
             itemIds.reverse()
         }
@@ -39,13 +41,30 @@ private func managedRecentMedia(postbox: Postbox, network: Network, collectionId
                 if let sourceItems = sourceItems {
                     let items = uniqueOrderedListItems(sourceItems)
                     return postbox.transaction { transaction -> Void in
-                        transaction.replaceOrderedItemListItems(collectionId: collectionId, items: items)
+                        if savedStickers {
+                            replaceCloudSavedStickers(transaction: transaction, requestedIds: ids, items: items)
+                        } else {
+                            transaction.replaceOrderedItemListItems(collectionId: collectionId, items: items)
+                        }
                     }
                 } else {
                     return .complete()
                 }
             }
     } |> switchToLatest
+}
+
+/// A server refresh owns only the cloud favorites. Re-read local additions and removals
+/// at commit time, and ignore an answer that raced a newer cloud edit.
+func replaceCloudSavedStickers(transaction: Transaction, requestedIds: [Int64], items: [OrderedItemListEntry]) {
+    let current = savedStickerLists(transaction: transaction)
+    guard current.cloudIds == requestedIds else {
+        return
+    }
+    let collectionId = Namespaces.OrderedItemList.CloudSavedStickers
+    let cloudIds = Set(items.map { $0.id.makeData() })
+    let local = current.local.filter { !cloudIds.contains($0.id.makeData()) }
+    transaction.replaceOrderedItemListItems(collectionId: collectionId, items: local + items)
 }
 
 /// `once`: the outbox's `.sync` on the core path (M6b, A3), the request sent once (a definite answer ends it).

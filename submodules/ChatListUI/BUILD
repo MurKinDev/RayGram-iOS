@@ -4,8 +4,6 @@ load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl
 
 sgdeps = [
     "//Raygram/RGSimpleSettings:RGSimpleSettings",
-    "//Raygram/RGAPIWebSettings:RGAPIWebSettings",
-    "//Raygram/RGAPIToken:RGAPIToken"
 ]
 sgsrcs = [
     "//Raygram/RGChatListSimpleSettingsSignal:RGChatListSimpleSettingsSignal",

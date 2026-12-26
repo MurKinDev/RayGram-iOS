@@ -1,0 +1,183 @@
+# @language python
+# @permissions composer, ui
+from raygram import BasePlugin, rg, Divider, Header, Input
+import datetime
+import re
+
+__id__ = "org.example.port.datetimer"
+__name__ = "DateTimer"
+__version__ = "1.0.1"
+__author__ = "@RnPlugins"
+__description__ = "Shows how much time has passed or is left until a configured date. Commands: .d, .d25.02, .d25.02 template, .d_date DD.MM.YYYY, .d_text template. iOS port uses the portable datetime/re shims and native settings."
+
+
+class CountdownPlugin(BasePlugin):
+    def _lang(self):
+        lang = str(rg.utils.language()).lower()
+        if lang.startswith("ru"):
+            return "ru"
+        if lang.startswith("uk"):
+            return "uk"
+        return "en"
+
+    def _texts(self):
+        ru = self._lang() == "ru"
+        return {
+            "preview": "Превью ответа" if ru else "Response preview",
+            "template": "Шаблон сообщения" if ru else "Message template",
+            "template_hint": "Переменные: {+}, {++}, {-}, {--}, {#pattern}, {:modifier}" if ru else "Variables: {+}, {++}, {-}, {--}, {#pattern}, {:modifier}",
+            "date": "Дата" if ru else "Date",
+            "date_hint": "Формат: DD.MM[.YYYY][ HH:MM[:SS]]" if ru else "Format: DD.MM[.YYYY][ HH:MM[:SS]]",
+            "command": "Команда" if ru else "Trigger command",
+            "command_hint": "Префикс команды (.d)" if ru else "Command prefix (.d)",
+            "fill_date": "Укажите дату в настройках плагина." if ru else "Please set the date in plugin settings.",
+            "invalid": "Неверный формат даты." if ru else "Invalid format.",
+            "event_date": "Дата" if ru else "Date",
+            "event_template": "Шаблон сообщения" if ru else "Message template",
+        }
+
+    def _default_template(self):
+        if self._lang() == "ru":
+            return "До {#dd.MM} осталось {--dd дней HH часа mm минут ss секунд}, а с предыдущего прошло {++dd дней HH часа mm минут ss секунд}"
+        return "{--dd days HH hours mm minutes ss seconds} remain until {#dd.MM}, and {++dd days HH hours mm minutes ss seconds} have passed since the last occurrence"
+
+    def _default_command(self):
+        return ".д" if self._lang() == "ru" else ".d"
+
+    def _fmt_default(self, delta):
+        total = int(delta.total_seconds())
+        if total < 0:
+            total = 0
+        if total >= 86400:
+            return "%d д." % (total // 86400) if self._lang() == "ru" else "%d d." % (total // 86400), str(total // 86400)
+        if total >= 3600:
+            hours = total // 3600
+            minutes = (total % 3600) // 60
+            if self._lang() == "ru":
+                return "%d ч. %d мин." % (hours, minutes), str(hours)
+            return "%d h %d min" % (hours, minutes), str(hours)
+        if total >= 60:
+            minutes = total // 60
+            seconds = total % 60
+            if self._lang() == "ru":
+                return "%d мин. %d сек." % (minutes, seconds), str(minutes)
+            return "%d min %d s" % (minutes, seconds), str(minutes)
+        return ("%d сек." % total if self._lang() == "ru" else "%d s" % total), str(total)
+
+    def _fmt_custom(self, delta, pattern):
+        total = int(delta.total_seconds())
+        total = max(0, total)
+        days, rem = divmod(total, 86400)
+        hours, rem = divmod(rem, 3600)
+        minutes, seconds = divmod(rem, 60)
+        out = pattern
+        out = out.replace("dd", "%02d" % days)
+        out = out.replace("HH", "%02d" % hours)
+        out = out.replace("mm", "%02d" % minutes)
+        out = out.replace("ss", "%02d" % seconds)
+        return out
+
+    def build_response(self, template, date_str, cmd):
+        texts = self._texts()
+        if not date_str:
+            return texts["fill_date"]
+        try:
+            parts = date_str.strip().split()
+            dmy = parts[0]
+            hms = parts[1] if len(parts) > 1 else ""
+            dmy_parts = dmy.split(".")
+            day = int(dmy_parts[0])
+            month = int(dmy_parts[1])
+            year = int(dmy_parts[2]) if len(dmy_parts) > 2 else datetime.datetime.now().year
+            if hms:
+                hms_parts = hms.split(":")
+                hour = int(hms_parts[0])
+                minute = int(hms_parts[1]) if len(hms_parts) > 1 else 0
+                second = int(hms_parts[2]) if len(hms_parts) > 2 else 0
+            else:
+                hour = minute = second = 0
+            now = datetime.datetime.now()
+            target_this = datetime.datetime(year, month, day, hour, minute, second)
+            target_last = datetime.datetime(year - 1, month, day, hour, minute, second)
+            target_next = datetime.datetime(year + 1, month, day, hour, minute, second)
+            if target_this > now:
+                passed_delta = now - target_last
+                rem_delta = target_this - now
+                fmt_date = target_this
+            else:
+                passed_delta = now - target_this
+                rem_delta = target_next - now
+                fmt_date = target_next
+            pt, pp = self._fmt_default(passed_delta)
+            rt, rp = self._fmt_default(rem_delta)
+            out = template
+            out = re.sub(r"{\+\+([^}]+)}", lambda m: self._fmt_custom(passed_delta, m.group(1)), out)
+            out = re.sub(r"{--([^}]+)}", lambda m: self._fmt_custom(rem_delta, m.group(1)), out)
+            for key, value in (("{+}", pt), ("{++}", pp), ("{-}", rt), ("{--}", rp)):
+                out = out.replace(key, value)
+
+            def repl_hash(match):
+                fmt = match.group(1) or "dd.MM.yyyy HH:mm:ss"
+                py = fmt.replace("yyyy", "%Y").replace("yy", "%y").replace("dd", "%d").replace("MM", "%m").replace("HH", "%H").replace("mm", "%M").replace("ss", "%S")
+                return fmt_date.strftime(py)
+
+            out = re.sub(r"{#([^}]*)}", repl_hash, out)
+
+            def repl_cmd(match):
+                mod = (match.group(1) or "").lower()
+                if mod == "upper":
+                    return cmd.upper()
+                if mod == "lower":
+                    return cmd.lower()
+                if mod == "title":
+                    return cmd.title()
+                return cmd
+
+            out = re.sub(r"{:([^}]*)}", repl_cmd, out)
+            return out
+        except Exception:
+            return texts["invalid"]
+
+    def create_settings(self):
+        texts = self._texts()
+        cmd = self.get_setting("command", self._default_command())
+        tpl = self.get_setting("template", self._default_template())
+        date_str = self.get_setting("date", "1.1").strip()
+        preview = self.build_response(tpl, date_str, cmd)
+        return [
+            Divider(preview),
+            Header(texts["template"]),
+            Input(key="template", text=texts["template"], default=self._default_template(), subtext=texts["template_hint"]),
+            Input(key="date", text=texts["date"], default="1.1", subtext=texts["date_hint"]),
+            Divider(),
+            Input(key="command", text=texts["command"], default=cmd, subtext=texts["command_hint"]),
+        ]
+
+    def on_plugin_load(self):
+        pass
+
+    def on_will_send_text(self, event):
+        msg = event.get("text", "")
+        if not isinstance(msg, str) or not msg:
+            return None
+        tpl = self.get_setting("template", self._default_template())
+        date0 = self.get_setting("date", "1.1").strip()
+        cmd = self.get_setting("command", self._default_command()).strip()
+        parts = msg.split(None, 1)
+        if not parts:
+            return None
+        cmd0 = parts[0]
+        body = parts[1] if len(parts) > 1 else ""
+        texts = self._texts()
+        if cmd0 in (cmd + "_date", cmd + "_дата"):
+            self.set_setting("date", body)
+            return {"text": texts["event_date"] + " → " + body}
+        if cmd0 in (cmd + "_text", cmd + "_текст"):
+            self.set_setting("template", body)
+            return {"text": texts["event_template"] + " → " + body}
+        if cmd0.startswith(cmd) and len(cmd0) > len(cmd):
+            date_call = cmd0[len(cmd):]
+            return {"text": self.build_response(body or tpl, date_call, cmd)}
+        if msg.strip() == cmd:
+            return {"text": self.build_response(tpl, date0, cmd)}
+        return None

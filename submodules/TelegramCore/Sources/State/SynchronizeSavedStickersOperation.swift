@@ -72,7 +72,7 @@ private func addSavedSticker(postbox: Postbox, network: Network, file: TelegramM
                             if stickerItem.file.fileId == file.fileId {
                                 let stringRepresentations = stickerItem.getStringRepresentationsOfIndexKeys()
                                 found = true
-                                let applied = addSavedStickerWithResult(transaction: transaction, file: stickerItem.file._parse(), stringRepresentations: stringRepresentations)
+                                let applied = addSavedStickerWithResult(transaction: transaction, file: stickerItem.file._parse(), stringRepresentations: stringRepresentations, limit: limit)
                                 locallyApplied?(applied)
                                 break inner
                             }
@@ -115,7 +115,7 @@ private func addSavedSticker(postbox: Postbox, network: Network, file: TelegramM
                             }
                             if let stickerStringRepresentations = stickerStringRepresentations {
                                 return postbox.transaction { transaction -> Void in
-                                    let applied = addSavedStickerWithResult(transaction: transaction, file: file, stringRepresentations: stickerStringRepresentations)
+                                    let applied = addSavedStickerWithResult(transaction: transaction, file: file, stringRepresentations: stickerStringRepresentations, limit: limit)
                                     locallyApplied?(applied)
                                 } |> mapError { _ -> AddSavedStickerError in }
                             } else {
@@ -126,7 +126,7 @@ private func addSavedSticker(postbox: Postbox, network: Network, file: TelegramM
                     return .complete()
                 } else {
                     return postbox.transaction { transaction -> Void in
-                        let applied = addSavedStickerWithResult(transaction: transaction, file: file, stringRepresentations: [])
+                        let applied = addSavedStickerWithResult(transaction: transaction, file: file, stringRepresentations: [], limit: limit)
                         locallyApplied?(applied)
                     } |> mapError { _ -> AddSavedStickerError in }
                 }
@@ -141,34 +141,62 @@ public func addSavedSticker(transaction: Transaction, file: TelegramMediaFile, s
 }
 
 func addSavedStickerWithResult(transaction: Transaction, file: TelegramMediaFile, stringRepresentations: [String], limit: Int = 5) -> Bool {
-    var locallyApplied = false
-    if let resource = file.resource as? CloudDocumentMediaResource {
-        if let entry = CodableEntry(SavedStickerItem(file: file, stringRepresentations: stringRepresentations)) {
-            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudSavedStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: limit)
-            locallyApplied = true
-        }
+    guard let resource = file.resource as? CloudDocumentMediaResource else {
+        return false
+    }
+    let collectionId = Namespaces.OrderedItemList.CloudSavedStickers
+    let itemId = RecentMediaItemId(file.fileId).rawValue
+    // Decide inside the write transaction, after any sticker pack request has finished.
+    let existing = transaction.getOrderedItemListItem(collectionId: collectionId, itemId: itemId)?.contents.get(SavedStickerItem.self)
+    let localOnly = existing?.isLocalOnly ?? (savedStickerLists(transaction: transaction).cloudIds.count >= limit)
+    let savedFile: TelegramMediaFile
+    if localOnly, let reference = stickerPackFileReference(file).partial {
+        savedFile = file.withUpdatedPartialReference(reference)
+    } else {
+        savedFile = file
+    }
+    guard let entry = CodableEntry(SavedStickerItem(file: savedFile, stringRepresentations: stringRepresentations, isLocalOnly: localOnly)) else {
+        return false
+    }
+    transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: collectionId, item: OrderedItemListEntry(id: itemId, contents: entry), removeTailIfCountExceeds: nil)
+    if !localOnly {
         addSynchronizeSavedStickersOperation(transaction: transaction, operation: .add(id: resource.fileId, accessHash: resource.accessHash, fileReference: .standalone(media: file)))
     }
-    return locallyApplied
+    return true
+}
+
+// Read only the storage flag when calculating the quota and sync hash. Decoding
+// every media file here would make each addition expensive for large collections.
+private struct SavedStickerStorage: Decodable {
+    let rgLocal: Bool?
+}
+
+func savedStickerLists(transaction: Transaction) -> (cloudIds: [Int64], local: [OrderedItemListEntry]) {
+    var cloudIds: [Int64] = []
+    var local: [OrderedItemListEntry] = []
+    for entry in transaction.getOrderedListItems(collectionId: Namespaces.OrderedItemList.CloudSavedStickers) {
+        if entry.contents.get(SavedStickerStorage.self)?.rgLocal == true {
+            local.append(entry)
+        } else {
+            cloudIds.append(RecentMediaItemId(entry.id).mediaId.id)
+        }
+    }
+    return (cloudIds, local)
 }
 
 public func removeSavedSticker(transaction: Transaction, mediaId: MediaId) {
-    if let entry = transaction.getOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudSavedStickers, itemId: RecentMediaItemId(mediaId).rawValue), let item = entry.contents.get(SavedStickerItem.self) {
-        if let resource = item.file._parse().resource as? CloudDocumentMediaResource {
-            transaction.removeOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudSavedStickers, itemId: entry.id)
-            addSynchronizeSavedStickersOperation(transaction: transaction, operation: .remove(id: resource.fileId, accessHash: resource.accessHash))
-        }
+    let collectionId = Namespaces.OrderedItemList.CloudSavedStickers
+    guard let entry = transaction.getOrderedItemListItem(collectionId: collectionId, itemId: RecentMediaItemId(mediaId).rawValue), let item = entry.contents.get(SavedStickerItem.self) else {
+        return
+    }
+    transaction.removeOrderedItemListItem(collectionId: collectionId, itemId: entry.id)
+    if !item.isLocalOnly, let resource = item.file._parse().resource as? CloudDocumentMediaResource {
+        addSynchronizeSavedStickersOperation(transaction: transaction, operation: .remove(id: resource.fileId, accessHash: resource.accessHash))
     }
 }
 
 public func removeSavedSticker(postbox: Postbox, mediaId: MediaId) -> Signal<Void, NoError> {
     return postbox.transaction { transaction in
-        if let entry = transaction.getOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudSavedStickers, itemId: RecentMediaItemId(mediaId).rawValue), let item = entry.contents.get(SavedStickerItem.self) {
-            if let resource = item.file._parse().resource as? CloudDocumentMediaResource {
-                transaction.removeOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudSavedStickers, itemId: entry.id)
-                addSynchronizeSavedStickersOperation(transaction: transaction, operation: .remove(id: resource.fileId, accessHash: resource.accessHash))
-            }
-        }
+        removeSavedSticker(transaction: transaction, mediaId: mediaId)
     }
-    
 }

@@ -1216,12 +1216,32 @@ public extension TelegramEngine {
         }
 
         public func setOpaqueChatInterfaceState(peerId: PeerId, threadId: Int64?, state: OpaqueChatInterfaceState) -> Signal<Never, NoError> {
-            return self.account.postbox.transaction { transaction -> Void in
+            return self.modifyOpaqueChatInterfaceState(peerId: peerId, threadId: threadId, requireDecodable: false) { _ in state }
+            |> ignoreValues
+        }
+
+        /// A nil transform result skips both the write and draft synchronization. The transform
+        /// runs synchronously on the Postbox queue and must not perform nested transactions.
+        public func updateOpaqueChatInterfaceStateAtomically(peerId: PeerId, threadId: Int64?, _ transform: @escaping (OpaqueChatInterfaceState?) -> OpaqueChatInterfaceState?) -> Signal<Bool, NoError> {
+            return self.modifyOpaqueChatInterfaceState(peerId: peerId, threadId: threadId, requireDecodable: true, transform)
+        }
+
+        private func modifyOpaqueChatInterfaceState(peerId: PeerId, threadId: Int64?, requireDecodable: Bool, _ transform: @escaping (OpaqueChatInterfaceState?) -> OpaqueChatInterfaceState?) -> Signal<Bool, NoError> {
+            return self.account.postbox.transaction { transaction -> Bool in
                 // A cleared draft keeps when it was cleared, by the device's clock as a draft's timestamp is (the truth
                 // server's drafts, finding C'; owner, 2026-11-05: "Timestamp clears (Recommended)"): a server draft older
                 // than the clear does not undo it. A draft that stays empty keeps its earlier clear.
                 let previousData = threadId.flatMap { transaction.getPeerChatThreadInterfaceState(peerId, threadId: $0)?.data } ?? (threadId == nil ? transaction.getPeerChatInterfaceState(peerId)?.data : nil)
                 let previousState = previousData.flatMap { try? AdaptedPostboxDecoder().decode(InternalChatInterfaceState.self, from: $0) }
+                if requireDecodable && previousData != nil && previousState == nil {
+                    return false
+                }
+                let previous = previousState.map {
+                    OpaqueChatInterfaceState(opaqueData: $0.opaqueData, historyScrollMessageIndex: $0.historyScrollMessageIndex, mediaDraftState: $0.mediaDraftState, synchronizeableInputState: $0.synchronizeableInputState)
+                }
+                guard let state = transform(previous) else {
+                    return false
+                }
                 var clearedAt: Int32?
                 if state.synchronizeableInputState == nil {
                     if previousState?.synchronizeableInputState != nil {
@@ -1237,7 +1257,7 @@ public extension TelegramEngine {
                     opaqueData: state.opaqueData,
                     clearedAt: clearedAt
                 )) else {
-                    return
+                    return false
                 }
 
                 #if DEBUG
@@ -1293,8 +1313,8 @@ public extension TelegramEngine {
                         state: storedState
                     )
                 }
+                return true
             }
-            |> ignoreValues
         }
         
         public func getPerstistentChatInterfaceState(peerId: EnginePeer.Id) -> Signal<CodableEntry?, NoError> {

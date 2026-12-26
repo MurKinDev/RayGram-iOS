@@ -230,6 +230,8 @@ public extension PendingMessageActionType {
     static let sendStarsReaction = PendingMessageActionType(rawValue: 4)
     static let sendPostponedPaidMessage = PendingMessageActionType(rawValue: 5)
     static let walletTransfer = PendingMessageActionType(rawValue: 6)
+    // RAY: per-message local read marker, never picked up by the receipt sender.
+    static let rgLocalMentionRead = PendingMessageActionType(rawValue: 0x52470001)
 }
 
 public let peerIdNamespacesWithInitialCloudMessageHoles = [Namespaces.Peer.CloudUser, Namespaces.Peer.CloudGroup, Namespaces.Peer.CloudChannel]

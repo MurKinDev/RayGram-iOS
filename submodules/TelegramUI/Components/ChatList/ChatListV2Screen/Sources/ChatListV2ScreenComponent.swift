@@ -500,16 +500,17 @@ final class ChatListV2ScreenComponent: Component {
             headerHost.storySubscriptions = component.shared.storySubscriptions
             headerHost.activeSearch = self.activeSearch
             headerHost.uploadProgress = component.shared.storyUploadProgress
-            if let screen = environment.controller() as? ChatListV2Screen {
+            let screen = environment.controller() as? ChatListV2Screen
+            if let screen {
                 headerHost.secondaryModel = self.inlinePage != nil ? screen.inlineHeaderModel : nil
             }
             headerHost.secondaryTransition = self.inlineFraction
-            headerHost.onAllowAutomaticOrder = { [weak screen = environment.controller() as? ChatListV2Screen] in
+            headerHost.onAllowAutomaticOrder = { [weak screen] in
                 screen?.allowAutomaticOrder()
             }
             // iPhone Duo: the header's back and icon buttons go into the side strip, above the vertical tab bar when
             // this list is a tab (spec 2026-10-06). A preview's layout is not the screen's.
-            if let screen = environment.controller() as? ChatListV2Screen, !screen.previewing, let layout = screen.currentContainerLayout {
+            if let screen, !screen.previewing, let layout = screen.currentContainerLayout {
                 let reservedBelow = (screen.parent as? TabBarController)?.verticalTabBarFrame(for: layout)
                 headerHost.sideColumn = sideColumnRegion(layout: layout, minY: (layout.statusBarHeight ?? 0.0) + 8.0, reservedBelow: reservedBelow)
                 headerHost.onOpenSideColumnOverflow = { [weak screen] sourceView, items in
@@ -518,15 +519,23 @@ final class ChatListV2ScreenComponent: Component {
             } else {
                 headerHost.sideColumn = nil
             }
-            let headerPanels = (environment.controller() as? ChatListV2Screen)?.headerPanels(isTablet: environment.deviceMetrics.type == .tablet)
-            let searchAccessory = (environment.controller() as? ChatListV2Screen)?.sideListSearchAccessory()
+            var tabs = screen?.folderTabs(isTablet: environment.deviceMetrics.type == .tablet)
+            if let layout = screen?.currentContainerLayout {
+                tabs = headerHost.bottomFolderStrip.takeTabs(
+                    tabs, context: component.context, layout: layout, theme: environment.theme,
+                    parentView: self, aboveView: self.pagesContainer,
+                    isHidden: self.activeSearch != nil || self.inlinePage != nil, transition: transition
+                )
+            }
+            let headerPanels = screen?.headerPanels(tabs: tabs)
+            let searchAccessory = screen?.sideListSearchAccessory()
             // The search's results start below the tags when they show (CLCN:1786-1789).
-            ((environment.controller() as? ChatListV2Screen)?.v2SearchDisplayController?.contentNode as? ChatListSearchContainerNode)?.additionalTopInset = searchAccessory == nil ? 0.0 : ChatListTopicIconTagsComponent.slotHeight
+            (screen?.v2SearchDisplayController?.contentNode as? ChatListSearchContainerNode)?.additionalTopInset = searchAccessory == nil ? 0.0 : ChatListTopicIconTagsComponent.slotHeight
             let headerHeight = headerHost.update(environment: environment, size: availableSize, headerPanels: headerPanels, searchAccessory: searchAccessory, transition: transition)
             if let headerView = headerHost.view.view, headerView.superview == nil {
                 self.addSubview(headerView)
             }
-            (environment.controller() as? ChatListV2Screen)?.setupStoryActions()
+            screen?.setupStoryActions()
             if let bake = headerHost.bake, bake.isBaked {
                 if headerHost.updateChangedPass {
                     // The header's pass changed (a layout, its stories, its content): the running recording records it
@@ -539,11 +548,11 @@ final class ChatListV2ScreenComponent: Component {
                 }
             }
 
-            let insets = UIEdgeInsets(top: headerHeight, left: environment.safeInsets.left, bottom: environment.safeInsets.bottom, right: environment.safeInsets.right)
+            let insets = UIEdgeInsets(top: headerHeight, left: environment.safeInsets.left, bottom: environment.safeInsets.bottom + headerHost.bottomFolderStrip.reservedHeight, right: environment.safeInsets.right)
             self.layoutState = (availableSize, insets)
             self.pagesContainer.frame = CGRect(origin: CGPoint(), size: availableSize)
             // Folder reorder dims the pages and takes their touches (`ChatListContainerNode.update`).
-            let isReorderingFolders = (environment.controller() as? ChatListV2Screen)?.isReorderingFolders ?? false
+            let isReorderingFolders = screen?.isReorderingFolders ?? false
             transition.setAlpha(view: self.pagesContainer, alpha: isReorderingFolders ? 0.5 : 1.0)
             self.pagesContainer.isUserInteractionEnabled = !isReorderingFolders
             if !self.suppressesPageLayout {

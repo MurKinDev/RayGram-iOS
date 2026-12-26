@@ -897,7 +897,7 @@ func infoItems(
 
                     // MARK: Swiftgram
                     if channel.hasPermission(.banMembers) || channel.flags.contains(.isCreator) {
-                        items[section]!.append(PeerInfoScreenDisclosureItem(id: ItemSGRecentActions, label: .none, text: settingsTitle, icon: PresentationResourcesSettings.recentActions, action: {
+                        items[section]!.append(PeerInfoScreenDisclosureItem(id: ItemSGRecentActions, label: .none, text: presentationData.strings.Group_Info_AdminLog, icon: PresentationResourcesSettings.recentActions, action: {
                             interaction.openRecentActions()
                         }))
                     } else if case .broadcast = channel.info, RGExtrasPolicy.showsRecentActionsInProfile {

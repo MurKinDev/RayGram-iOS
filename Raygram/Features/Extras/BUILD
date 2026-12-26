@@ -23,7 +23,6 @@ swift_library(
         "//Raygram/RGSimpleSettings:RGSimpleSettings",
         "//Raygram/RGStrings:RGStrings",
         "//Raygram/RGProUI:RGProUI",
-        "//Raygram/RGAPIToken:RGAPIToken",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/Postbox:Postbox",
         "//submodules/TelegramCore:TelegramCore",

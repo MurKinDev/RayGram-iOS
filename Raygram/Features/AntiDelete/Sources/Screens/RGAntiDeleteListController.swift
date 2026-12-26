@@ -113,7 +113,7 @@ struct RGADEntry: ItemListNodeEntry {
         case let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .text(text):
-            return ItemListMultilineTextItem(presentationData: presentationData, text: text, enabledEntityTypes: [], sectionId: self.section, style: .blocks, longTapAction: {
+            return ItemListMultilineTextItem(presentationData: presentationData, text: text, enabledEntityTypes: [], systemStyle: .glass, sectionId: self.section, style: .blocks, longTapAction: {
                 handlers.tap[id]?()
             })
         case let .peer(peer, text, label, removeTitle):

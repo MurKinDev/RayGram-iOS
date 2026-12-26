@@ -39,7 +39,7 @@ private enum RGChoiceListEntry: ItemListNodeEntry {
 }
 
 /// A choice with more than six options: a list screen with checkmarks (fewer go to an action sheet).
-func rgMakeChoiceListController(context: AccountContext, title: String, options: [RGMenuChoiceOption], binding: RGMenuBinding<String>, menuContext: RGMenuContext) -> ViewController {
+public func rgMakeChoiceListController(context: AccountContext, title: String, options: [RGMenuChoiceOption], binding: RGMenuBinding<String>, menuContext: RGMenuContext) -> ViewController {
     var dismissImpl: (() -> Void)?
     let select: (Int) -> Void = { index in
         guard index >= 0 && index < options.count else {

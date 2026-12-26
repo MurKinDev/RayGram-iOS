@@ -346,6 +346,10 @@ enum RGGoogleTranslate {
     }
 
     private static func request(_ texts: [String], toLang: String) -> Signal<[String], TranslationError> {
+        // Recheck the selection for each batch, including work queued before a settings change.
+        guard RGMessagesPolicy.translationService == .google else {
+            return .fail(.generic)
+        }
         var query = "client=gtx&sl=auto&tl=" + RGGoogleTranslate.encoded(toLang)
         for text in texts {
             query += "&q=" + RGGoogleTranslate.encoded(text)

@@ -232,8 +232,6 @@
 "PayWall.RestorePurchases" = "購入を復元する";
 "PayWall.Terms" = "利用規約";
 "PayWall.Privacy" = "プライバシーポリシー";
-"PayWall.TermsURL" = "https://raygram.app/terms";
-"PayWall.PrivacyURL" = "https://raygram.app/privacy";
 "PayWall.Notice.Markdown" = "RayGram Proに購読することで、[RayGram利用規約](%1$@)と[プライバシーポリシー](%2$@)に同意したことになります。";
 "PayWall.Notice.Raw" = "RayGram Proに購読することで、RayGramの利用規約とプライバシーポリシーに同意したことになります。";
 

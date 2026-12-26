@@ -76,15 +76,8 @@ enum RGChatListFeature {
             return InterfaceSettings.disableStoryCameraSwipe.value ? false : nil
         })
 
-        // SG-B5: the strip follows the setting live (the source is combined with its signal).
-        RGChatListHooks.storySubscriptions.register({ signal, _ in
-            return combineLatest(signal, InterfaceSettings.hideStories.signal)
-            |> map { subscriptions, hideStories -> EngineStorySubscriptions in
-                if hideStories {
-                    return EngineStorySubscriptions(accountItem: nil, items: [], hasMoreToken: nil)
-                }
-                return subscriptions
-            }
+        RGChatListHooks.hideStories.register({
+            return InterfaceSettings.hideStories.signal
         })
 
         RGChatListStyleHooks.hidesSearchField.register({ _ in

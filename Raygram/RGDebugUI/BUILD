@@ -42,8 +42,6 @@ swift_library(
         "//Raygram/Features/Shared:RGFeaturesShared",
         "//Raygram/RGStrings:RGStrings",
         "//Raygram/RGSwiftUI:RGSwiftUI",
-        "//Raygram/RGIAP:RGIAP",
-        "//Raygram/RGPayWall:RGPayWall",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
         "//submodules/LegacyUI:LegacyUI",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",

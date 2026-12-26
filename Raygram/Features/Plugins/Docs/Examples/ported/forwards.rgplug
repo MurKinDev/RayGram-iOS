@@ -1,0 +1,22 @@
+# @language python
+# @permissions decorations
+from raygram import BasePlugin, Switch
+
+__id__ = "org.example.port.forwards"
+__name__ = "Forwards"
+__version__ = "1.2"
+__author__ = "@PESSDES_Plugins"
+__description__ = "Shows how many times messages were forwarded. iOS port of the exteraGram plugin using the Telegram forward counter and message decoration status prefix."
+
+
+class Forwards(BasePlugin):
+    def create_settings(self):
+        return [Switch("visible", "Show forward count", True)]
+
+    def on_message_decoration(self, event):
+        if not self.get_setting("visible", True):
+            return None
+        count = event.get("forwardCount")
+        if count is None:
+            return None
+        return {"statusPrefix": f"↗ {count} "}

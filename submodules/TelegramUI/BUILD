@@ -7,8 +7,6 @@ load(
 )
 
 sgdeps = [
-    "//Raygram/RGConfig:RGConfig",
-    "//Raygram/RGAPIWebSettings:RGAPIWebSettings",
     "//Raygram/RGAppGroupIdentifier:RGAppGroupIdentifier",
     "//Raygram/RGSimpleSettings:RGSimpleSettings",
     "//Raygram/SFSafariViewControllerPlus:SFSafariViewControllerPlus",
@@ -16,16 +14,10 @@ sgdeps = [
     "//Raygram/RGStrings:RGStrings",
     "//Raygram/RGActionRequestHandlerSanitizer:RGActionRequestHandlerSanitizer",
     "//Raygram/Wrap:Wrap",
-    "//Raygram/RGDeviceToken:RGDeviceToken",
     "//Raygram/RGDebugUI:RGDebugUI",
     "//Raygram/RGInputToolbar:RGInputToolbar",
-    "//Raygram/RGIAP:RGIAP",
-    "//Raygram/RGPayWall:RGPayWall",
     "//Raygram/RGProUI:RGProUI",
     "//Raygram/RGKeychainBackupManager:RGKeychainBackupManager",
-    "//Raygram/RGGHSettings:RGGHSettings",
-    "//Raygram/RGAPI:RGAPI",
-    "//Raygram/RGAPIToken:RGAPIToken",
     # "//Raygram/RGContentAnalysis:RGContentAnalysis"
 ]
 

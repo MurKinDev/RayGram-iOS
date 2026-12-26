@@ -1,0 +1,21 @@
+# @language python
+# @permissions composer
+from raygram import BasePlugin, rg
+from ui.settings import Header, Input
+
+__id__ = "org.example.quickhello"
+__name__ = "Quick Hello"
+__version__ = "1.0.0"
+__description__ = "Expand .hello into a greeting before sending."
+
+
+class QuickHello(BasePlugin):
+    def create_settings(self):
+        return [
+            Header("Quick Hello"),
+            Input("greeting", "Greeting", "Hello 👋"),
+        ]
+
+    def on_will_send_text(self, event):
+        if event["text"] == ".hello":
+            return {"text": rg.settings.get("greeting", "Hello 👋")}

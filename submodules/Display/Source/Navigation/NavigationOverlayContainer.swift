@@ -9,6 +9,7 @@ final class NavigationOverlayContainer: ASDisplayNode {
     
     private(set) var isReady: Bool = false
     var isRemoved: Bool = false
+    var backgroundInput: (size: CGSize, height: CGFloat?)?
     var isReadyUpdated: (() -> Void)?
     private var isReadyDisposable: Disposable?
     

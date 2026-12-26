@@ -134,8 +134,8 @@ public struct UserLimitsConfiguration: Equatable {
 }
 
 extension UserLimitsConfiguration {
-    init(appConfiguration: AppConfiguration, isPremium: Bool) {
-        let premium = isPremium || RGLocalPremiumSettings.isEnabled
+    init(appConfiguration: AppConfiguration, isPremium: Bool, includeLocalPremium: Bool = true) {
+        let premium = isPremium || (includeLocalPremium && RGLocalPremiumSettings.isEnabled)
         let keySuffix = premium ? "_premium" : "_default"
         var defaultValue = UserLimitsConfiguration.defaultValue
         if premium {

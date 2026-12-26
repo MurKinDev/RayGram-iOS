@@ -129,6 +129,8 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
     public final var isOpaqueWhenInOverlay: Bool = false
     public final var blocksBackgroundWhenInOverlay: Bool = false
     public final var acceptsFocusWhenInOverlay: Bool = false
+    /// Keep the underlying navigation content at its original keyboard inset while this overlay owns input.
+    public final var preservesBackgroundInputHeight: Bool = false
     public final var automaticallyControlPresentationContextLayout: Bool = true
     public var updateTransitionWhenPresentedAsModal: ((CGFloat, ContainedViewLayoutTransition) -> Void)?
     

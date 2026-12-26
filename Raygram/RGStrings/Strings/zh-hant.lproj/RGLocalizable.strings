@@ -235,8 +235,6 @@
 "PayWall.RestorePurchases" = "恢復購買";
 "PayWall.Terms" = "服務條款";
 "PayWall.Privacy" = "隱私政策";
-"PayWall.TermsURL" = "https://raygram.app/terms";
-"PayWall.PrivacyURL" = "https://raygram.app/privacy";
 "PayWall.Notice.Markdown" = "通過訂閱 RayGram Pro，您同意[RayGram 服務條款](%1$@)和[隱私政策](%2$@)。";
 "PayWall.Notice.Raw" = "通過訂閱 RayGram Pro，您同意 RayGram 服務條款和隱私政策。";
 

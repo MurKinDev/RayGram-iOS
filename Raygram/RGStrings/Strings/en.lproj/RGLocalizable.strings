@@ -263,8 +263,6 @@
 "PayWall.RestorePurchases" = "Restore Purchases";
 "PayWall.Terms" = "Terms of Service";
 "PayWall.Privacy" = "Privacy Policy";
-"PayWall.TermsURL" = "https://raygram.app/terms";
-"PayWall.PrivacyURL" = "https://raygram.app/privacy";
 "PayWall.Notice.Markdown" = "By subscribing to RayGram Pro you agree to the [RayGram Terms of Service](%1$@) and [Privacy Policy](%2$@).";
 "PayWall.Notice.Raw" = "By subscribing to RayGram Pro you agree to the RayGram Terms of Service and Privacy Policy.";
 
